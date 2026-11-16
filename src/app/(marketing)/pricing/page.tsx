@@ -1,14 +1,13 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
+import { useState } from 'react';
 import { Navbar } from '@/components/layout/Navbar';
 import { CookieConsent } from '@/components/layout/CookieConsent';
 import { AuthModal } from '@/components/auth/AuthModal';
+import { RevealHeading } from '@/components/marketing/RevealHeading';
+import { SiteFooter, CONTACT_EMAIL } from '@/components/marketing/SiteFooter';
 import { ArrowRight } from 'lucide-react';
-import s from './pricing.module.css';
-
-const CONTACT_EMAIL = 'rivernova.ai@gmail.com';
+import s from '@/components/marketing/marketing.module.css';
 
 const STUDENT_FEATURES = [
   'Unlimited school matches, no locks',
@@ -64,50 +63,6 @@ const FAQS = [
     a: 'Our 6–8 week pilot requires zero student PII. Campus-wide rollouts operate under strict FERPA data-processing agreements with full SSO encryption.',
   },
 ];
-
-type Segment = { text: string; className?: string };
-
-// Heading whose words rise into place the first time it scrolls into view.
-function RevealHeading({ segments, className, as: Tag = 'h2' }: { segments: Segment[]; className: string; as?: 'h1' | 'h2' }) {
-  const ref = useRef<HTMLHeadingElement>(null);
-  const [revealed, setRevealed] = useState(false);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || typeof IntersectionObserver === 'undefined') {
-      setRevealed(true);
-      return;
-    }
-    const io = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setRevealed(true);
-          io.disconnect();
-        }
-      },
-      { rootMargin: '0px 0px -10% 0px' },
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
-
-  let i = 0;
-  return (
-    <Tag ref={ref} className={`${className} ${revealed ? s.revealed : ''}`}>
-      {segments.map((seg, si) => (
-        <span key={si} className={seg.className}>
-          {seg.text.split(' ').filter(Boolean).map((word, wi) => (
-            <span key={wi}>
-              <span className={s.word}>
-                <span style={{ '--i': i++ } as React.CSSProperties}>{word}</span>
-              </span>{' '}
-            </span>
-          ))}
-        </span>
-      ))}
-    </Tag>
-  );
-}
 
 function PlanCard({
   label,
@@ -291,24 +246,7 @@ export default function PricingPage() {
       </section>
 
       {/* ── FOOTER ── */}
-      <footer className={s.wrap}>
-        <div className={s.foot}>
-          <span className={s.footBrand}>
-            <svg viewBox="0 0 100 100" width="20" height="20" aria-hidden="true">
-              <polygon points="31.4,5 68.6,5 95,31.4 95,68.6 68.6,95 31.4,95 5,68.6 5,31.4" fill="#8C2D35" />
-              <text x="50" y="71" fontSize="58" fontFamily="Georgia, 'Times New Roman', serif" fill="#F5EDE5" textAnchor="middle" fontWeight="bold">R</text>
-            </svg>
-            Rivernova
-          </span>
-          <span className={s.footTagline}>The infrastructure connecting students and institutions.</span>
-          <span className={s.grow} />
-          <Link href="/">Features</Link>
-          <Link href="/pricing">Pricing</Link>
-          <Link href="/privacy">Privacy</Link>
-          <Link href="/terms">Terms</Link>
-          <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
-        </div>
-      </footer>
+      <SiteFooter />
 
       <AuthModal open={authModalOpen} onOpenChange={setAuthModalOpen} />
       <CookieConsent />

@@ -1,4 +1,4 @@
-/* Pricing page. Rivernova colours on a quiet editorial system: one typeface,
+/* Marketing pages (landing, pricing). Rivernova colours on a quiet editorial system: one typeface,
    hairline rules instead of boxes, generous section spacing. */
 
 .page {
@@ -16,8 +16,8 @@
   --on-accent: #f5ede5;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --gut: clamp(20px, 5vw, 64px);
-  --sans: var(--font-pricing-sans), -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', sans-serif;
-  --mono: var(--font-pricing-mono), ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --sans: var(--font-marketing-sans), -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', sans-serif;
+  --mono: var(--font-marketing-mono), ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
   min-height: 100vh;
   background: var(--ground);
@@ -494,6 +494,252 @@
   color: var(--ink);
 }
 
+/* ── Landing: hero ── */
+
+.heroTitle {
+  max-width: 14ch;
+  margin: 0 auto;
+}
+
+.heroActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 36px;
+}
+
+.textLink {
+  display: inline-block;
+  margin-top: 20px;
+  font-size: 14px;
+  color: var(--gray);
+  text-decoration: none;
+  transition: color 140ms ease;
+}
+
+.textLink:hover {
+  color: var(--ink);
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: clamp(72px, 9vw, 120px);
+  text-align: left;
+  box-shadow: 0 -1px 0 var(--rule), 0 1px 0 var(--rule);
+}
+
+.stat {
+  padding: 26px 28px 28px;
+}
+
+.stat + .stat {
+  box-shadow: -1px 0 0 var(--rule);
+}
+
+.statValue {
+  margin: 0 0 12px;
+  font-size: clamp(28px, 3vw, 40px);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.struck {
+  color: var(--gray);
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+}
+
+/* ── Landing: sections ── */
+
+.secHead {
+  margin-bottom: clamp(48px, 6vw, 80px);
+}
+
+.secHead .h2 {
+  max-width: 17ch;
+}
+
+.cols3,
+.cols4 {
+  display: grid;
+  gap: clamp(28px, 4vw, 56px);
+}
+
+.cols3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.cols4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(24px, 3vw, 40px);
+}
+
+.col {
+  padding-top: 22px;
+  box-shadow: 0 -1px 0 var(--rule2);
+}
+
+.stepNum {
+  display: block;
+  margin-bottom: 16px;
+  font: 500 13px/1 var(--mono);
+  color: var(--accent);
+}
+
+.colTitle {
+  margin: 0 0 10px;
+  font-size: 19px;
+  font-weight: 500;
+  letter-spacing: -0.012em;
+  line-height: 1.3;
+}
+
+.colText {
+  margin: 0;
+  font-size: 16px;
+  color: var(--dim);
+}
+
+/* ── Landing: product ── */
+
+.product {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: clamp(40px, 6vw, 96px);
+  align-items: center;
+}
+
+.product .h2 {
+  max-width: 14ch;
+}
+
+.featureList {
+  margin: 36px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.featureList li {
+  padding: 16px 0;
+  box-shadow: 0 -1px 0 var(--rule);
+}
+
+.featureList li:last-child {
+  box-shadow: 0 -1px 0 var(--rule), 0 1px 0 var(--rule);
+}
+
+.featureTitle {
+  display: block;
+  font-weight: 500;
+}
+
+.featureText {
+  display: block;
+  margin-top: 2px;
+  font-size: 15px;
+  color: var(--dim);
+}
+
+.mock {
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--rule), 0 40px 80px -40px rgba(28, 10, 12, 0.35);
+}
+
+.mockBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px;
+  box-shadow: 0 1px 0 var(--rule);
+}
+
+.mockAccent {
+  color: var(--accent);
+}
+
+.mockTitle {
+  margin: 0;
+  padding: 22px 20px 14px;
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.mockRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 16px;
+  padding: 16px 20px;
+  box-shadow: 0 -1px 0 var(--rule);
+}
+
+.mockName {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.mockMeta {
+  font: 12.5px/1.4 var(--mono);
+  color: var(--gray);
+}
+
+.mockScore {
+  font: 500 15px/1 var(--mono);
+  text-align: right;
+}
+
+.meter {
+  grid-column: 1 / -1;
+  height: 3px;
+  margin-top: 10px;
+  border-radius: 2px;
+  background: var(--rule);
+  overflow: hidden;
+}
+
+.meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 1.2s var(--ease);
+  transition-delay: calc(var(--i, 0) * 120ms + 200ms);
+}
+
+.inView .meter > span {
+  transform: scaleX(var(--w, 0));
+}
+
+.mockStats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  box-shadow: 0 -1px 0 var(--rule);
+}
+
+.mockStats > div {
+  padding: 16px 20px 18px;
+}
+
+.mockStats > div + div {
+  box-shadow: -1px 0 0 var(--rule);
+}
+
+.mockStatValue {
+  display: block;
+  margin-top: 8px;
+  font-size: 17px;
+  font-weight: 500;
+}
+
 /* ── Small screens ── */
 
 @media (max-width: 900px) {
@@ -510,9 +756,34 @@
   .split .h2 {
     position: static;
   }
+
+  .cols3,
+  .product {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cols4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stat + .stat {
+    box-shadow: 0 -1px 0 var(--rule);
+  }
 }
 
 @media (max-width: 560px) {
+  .cols4 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stat {
+    padding-inline: 4px;
+  }
+
   .row {
     grid-template-columns: minmax(0, 1fr);
     gap: 6px;
@@ -533,5 +804,9 @@
 
   .word > span {
     transform: none;
+  }
+
+  .meter > span {
+    transform: scaleX(var(--w, 0));
   }
 }
