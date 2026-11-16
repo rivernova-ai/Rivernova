@@ -1,10 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { Navbar } from '@/components/layout/Navbar';
 import { CookieConsent } from '@/components/layout/CookieConsent';
 import { AuthModal } from '@/components/auth/AuthModal';
-import { ArrowRight, Check } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
+import s from './pricing.module.css';
 
 const CONTACT_EMAIL = 'rivernova.ai@gmail.com';
 
@@ -33,70 +35,20 @@ const LICENSE_FEATURES = [
   'Enrollment forecasts from feeder-school trends',
 ];
 
-function FaqItem({
-  id,
-  question,
-  answer,
-  open,
-  onToggle,
-}: {
-  id: string;
-  question: string;
-  answer: string;
-  open: boolean;
-  onToggle: () => void;
-}) {
-  const ease = 'cubic-bezier(0.22, 1, 0.36, 1)';
-  return (
-    <div style={{ borderBottom: '1px solid rgba(140,45,53,0.15)' }}>
-      <h3>
-        <button
-          id={`${id}-q`}
-          aria-expanded={open}
-          aria-controls={`${id}-a`}
-          onClick={onToggle}
-          className="group w-full flex items-start justify-between gap-6 py-6 text-left rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-[#8C2D35]/40 focus-visible:ring-offset-4 focus-visible:ring-offset-[#F5EDE5]"
-        >
-          <span
-            className="text-[17px] font-medium leading-snug transition-colors duration-300 group-hover:text-[#8C2D35] motion-reduce:transition-none"
-            style={{ color: open ? '#8C2D35' : '#1C0A0C' }}
-          >
-            {question}
-          </span>
-          {/* Plus that turns into a minus: the vertical bar rotates flat */}
-          <span aria-hidden className="relative mt-1.5 h-3.5 w-3.5 flex-shrink-0">
-            <span className="absolute left-0 top-1/2 h-px w-full -translate-y-1/2" style={{ background: '#1C0A0C' }} />
-            <span
-              className="absolute left-1/2 top-0 h-full w-px -translate-x-1/2 transition-transform duration-500 motion-reduce:transition-none"
-              style={{ background: '#1C0A0C', transform: `translateX(-50%) rotate(${open ? 90 : 0}deg)`, transitionTimingFunction: ease }}
-            />
-          </span>
-        </button>
-      </h3>
-      <div
-        id={`${id}-a`}
-        role="region"
-        aria-labelledby={`${id}-q`}
-        className="grid transition-[grid-template-rows] duration-500 motion-reduce:transition-none"
-        style={{ gridTemplateRows: open ? '1fr' : '0fr', transitionTimingFunction: ease }}
-      >
-        <div className="overflow-hidden">
-          <p
-            className="pb-7 pr-10 text-[15px] leading-relaxed max-w-[60ch] transition-[opacity,transform] duration-500 motion-reduce:transition-none"
-            style={{
-              color: 'rgba(28,10,12,0.85)',
-              opacity: open ? 1 : 0,
-              transform: open ? 'translateY(0)' : 'translateY(-6px)',
-              transitionTimingFunction: ease,
-            }}
-          >
-            {answer}
-          </p>
-        </div>
-      </div>
-    </div>
-  );
-}
+const WHO_PAYS = [
+  {
+    who: 'Students',
+    what: 'Pay nothing, ever. Every feature is open. Schools are ranked on fit, cost, and outcomes, nothing else.',
+  },
+  {
+    who: 'Colleges',
+    what: 'Run a pilot with their advisors. Students sign up and opt in themselves, so no student records change hands.',
+  },
+  {
+    who: 'Campus license',
+    what: 'Colleges rolling out campus-wide pay for advisor tools, campus login, and reporting. It never changes how any school ranks.',
+  },
+];
 
 const FAQS = [
   {
@@ -113,6 +65,50 @@ const FAQS = [
   },
 ];
 
+type Segment = { text: string; className?: string };
+
+// Heading whose words rise into place the first time it scrolls into view.
+function RevealHeading({ segments, className, as: Tag = 'h2' }: { segments: Segment[]; className: string; as?: 'h1' | 'h2' }) {
+  const ref = useRef<HTMLHeadingElement>(null);
+  const [revealed, setRevealed] = useState(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setRevealed(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setRevealed(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: '0px 0px -10% 0px' },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  let i = 0;
+  return (
+    <Tag ref={ref} className={`${className} ${revealed ? s.revealed : ''}`}>
+      {segments.map((seg, si) => (
+        <span key={si} className={seg.className}>
+          {seg.text.split(' ').filter(Boolean).map((word, wi) => (
+            <span key={wi}>
+              <span className={s.word}>
+                <span style={{ '--i': i++ } as React.CSSProperties}>{word}</span>
+              </span>{' '}
+            </span>
+          ))}
+        </span>
+      ))}
+    </Tag>
+  );
+}
+
 function PlanCard({
   label,
   price,
@@ -121,7 +117,7 @@ function PlanCard({
   cta,
   onClick,
   href,
-  primary,
+  featured,
 }: {
   label: string;
   price: string;
@@ -130,81 +126,89 @@ function PlanCard({
   cta: string;
   onClick?: () => void;
   href?: string;
-  primary?: boolean;
+  featured?: boolean;
 }) {
-  const ctaClass = 'group w-full rounded-full py-3.5 text-sm font-semibold transition-all duration-200 flex items-center justify-center gap-2';
-  const ctaStyle = primary
-    ? { background: '#8C2D35', color: '#F5EDE5', boxShadow: '0 0 28px rgba(140,45,53,0.35)' }
-    : { border: '1px solid rgba(140,45,53,0.25)', color: '#1C0A0C', background: 'transparent' };
-  const ctaInner = (
+  const btnClass = `${s.btn} ${featured ? s.btnPrimary : s.btnQuiet}`;
+  const inner = (
     <>
-      <span>{cta}</span>
-      <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+      {cta}
+      <ArrowRight className={s.arrow} size={16} strokeWidth={1.75} />
     </>
   );
 
   return (
-    <div
-      className="rounded-3xl p-8 flex flex-col"
-      style={{
-        background: primary ? 'rgba(140,45,53,0.06)' : 'rgba(140,45,53,0.03)',
-        border: primary ? '1px solid rgba(140,45,53,0.35)' : '1px solid rgba(140,45,53,0.12)',
-      }}
-    >
-      <div className="mb-8">
-        <p className="text-xs font-black uppercase tracking-[0.2em] mb-4" style={{ color: 'rgba(28,10,12,0.6)' }}>{label}</p>
-        <div className="flex items-end gap-2 mb-3">
-          <span className="text-4xl font-semibold tracking-tight" style={{ color: '#1C0A0C' }}>{price}</span>
-        </div>
-        <p className="text-sm font-medium" style={{ color: 'rgba(28,10,12,0.8)' }}>{tagline}</p>
-      </div>
-
-      <ul className="space-y-3.5 flex-1 mb-8">
-        {features.map((f, i) => (
-          <li key={i} className="flex items-start gap-3">
-            <Check className="w-4 h-4 mt-0.5 flex-shrink-0" style={{ color: '#8C2D35' }} />
-            <span className="text-sm font-medium" style={{ color: '#1C0A0C' }}>{f}</span>
-          </li>
+    <div className={`${s.plan} ${featured ? s.planFeatured : ''}`}>
+      <span className={s.tag}>{label}</span>
+      <p className={s.planPrice}>{price}</p>
+      <p className={s.planTagline}>{tagline}</p>
+      <ul className={s.features}>
+        {features.map(f => (
+          <li key={f}>{f}</li>
         ))}
       </ul>
-
       {href ? (
-        <a href={href} className={`${ctaClass} hover:opacity-80`} style={ctaStyle}>{ctaInner}</a>
+        <a href={href} className={btnClass}>{inner}</a>
       ) : (
-        <button onClick={onClick} className={`${ctaClass} hover:scale-[1.02] active:scale-[0.98]`} style={ctaStyle}>{ctaInner}</button>
+        <button type="button" onClick={onClick} className={btnClass}>{inner}</button>
       )}
+    </div>
+  );
+}
+
+function FaqItem({
+  id,
+  question,
+  answer,
+  open,
+  dimmed,
+  onToggle,
+}: {
+  id: string;
+  question: string;
+  answer: string;
+  open: boolean;
+  dimmed: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <div className={`${s.qa} ${open ? s.qaOpen : ''} ${dimmed ? s.qaDimmed : ''}`}>
+      <span aria-hidden className={s.qaLine} />
+      <h3 className={s.qaHeading}>
+        <button
+          type="button"
+          id={`${id}-q`}
+          aria-expanded={open}
+          aria-controls={`${id}-a`}
+          onClick={onToggle}
+          className={s.qaButton}
+        >
+          <span className={s.qaText}>{question}</span>
+          <i aria-hidden className={s.qaIcon} />
+        </button>
+      </h3>
+      <div id={`${id}-a`} role="region" aria-labelledby={`${id}-q`} inert={!open} className={s.qaPanel}>
+        <div>
+          <p className={s.qaAnswer}>{answer}</p>
+        </div>
+      </div>
     </div>
   );
 }
 
 export default function PricingPage() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [openFaq, setOpenFaq] = useState<number | null>(null);
+  const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   return (
-    <main className="min-h-screen relative flex flex-col" style={{ background: '#F5EDE5' }}>
+    <main className={s.page}>
       <Navbar />
 
-      {/* Ambient glow */}
-      <div className="fixed inset-0 pointer-events-none" style={{ background: 'radial-gradient(ellipse 80% 50% at 50% -10%, rgba(140,45,53,0.08) 0%, transparent 60%)' }} />
-
       {/* ── HERO ── */}
-      <section className="relative pt-20 pb-16 md:pt-32 md:pb-24 px-6 flex flex-col items-center text-center z-10">
-        <div className="max-w-[720px] mx-auto flex flex-col items-center space-y-6">
-          <h1 className="text-5xl md:text-7xl font-semibold tracking-tighter leading-[0.92]" style={{ color: '#1C0A0C' }}>
-            Pricing
-          </h1>
-          <p className="text-lg font-normal" style={{ color: 'rgba(28,10,12,0.78)' }}>
-            Free for every student. Forever.
-          </p>
-        </div>
-      </section>
+      <section className={`${s.wrap} ${s.hero}`}>
+        <RevealHeading as="h1" className={s.h1} segments={[{ text: 'Pricing' }]} />
+        <p className={s.lede}>Free for every student. Forever.</p>
 
-      <div className="h-px" style={{ background: 'linear-gradient(90deg,transparent,rgba(140,45,53,0.15),transparent)' }} />
-
-      {/* ── PLAN CARDS ── */}
-      <section className="py-20 md:py-28 px-6 relative z-10">
-        <div className="max-w-[1100px] mx-auto grid md:grid-cols-3 gap-6">
+        <div className={s.plans}>
           <PlanCard
             label="Students"
             price="$0 forever"
@@ -212,7 +216,7 @@ export default function PricingPage() {
             features={STUDENT_FEATURES}
             cta="Get Started"
             onClick={() => setAuthModalOpen(true)}
-            primary
+            featured
           />
           <PlanCard
             label="Colleges"
@@ -231,103 +235,32 @@ export default function PricingPage() {
             href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('Rivernova campus license')}`}
           />
         </div>
-
-        {/* Trust line */}
-        <div className="flex items-center justify-center gap-2 mt-10">
-          <p className="text-sm font-normal" style={{ color: 'rgba(28,10,12,0.7)' }}>
-            No commission, as always.
-          </p>
-        </div>
+        <p className={s.note}>No commission, as always.</p>
       </section>
 
-      <div className="h-px" style={{ background: 'linear-gradient(90deg,transparent,rgba(140,45,53,0.15),transparent)' }} />
-
       {/* ── WHO PAYS ── */}
-      <section className="py-24 md:py-32 px-6 relative z-10">
-        <div className="max-w-[1000px] mx-auto grid md:grid-cols-[1fr_1.4fr] gap-12 md:gap-20">
+      <section className={`${s.wrap} ${s.sec}`}>
+        <div className={s.split}>
           <div>
-            <h2 className="text-4xl md:text-5xl font-semibold tracking-tight leading-[0.98]" style={{ color: '#1C0A0C', textWrap: 'balance' }}>
-              Who pays for this.
-            </h2>
-            <p className="mt-6 text-base font-normal leading-relaxed max-w-[34ch]" style={{ color: 'rgba(28,10,12,0.92)' }}>
-              Not students. And no school can pay to appear in a student&apos;s matches.
-            </p>
+            <RevealHeading className={s.h2} segments={[{ text: 'Who pays' }, { text: 'for this.', className: s.fade }]} />
+            <p className={s.lede}>Not students. And no school can pay to appear in a student&apos;s matches.</p>
           </div>
-
-          <dl>
-            {[
-              {
-                who: 'Students',
-                what: 'Pay nothing, ever. Every feature is open. Schools are ranked on fit, cost, and outcomes, nothing else.',
-              },
-              {
-                who: 'Colleges',
-                what: 'Run a pilot with their advisors. Students sign up and opt in themselves, so no student records change hands.',
-              },
-              {
-                who: 'Campus license',
-                what: 'Colleges rolling out campus-wide pay for advisor tools, campus login, and reporting. It never changes how any school ranks.',
-              },
-            ].map((row, i) => (
-              <div
-                key={row.who}
-                className="grid sm:grid-cols-[150px_1fr] gap-2 sm:gap-8 py-6"
-                style={{ borderTop: '1px solid rgba(140,45,53,0.15)', borderBottom: i === 2 ? '1px solid rgba(140,45,53,0.15)' : 'none' }}
-              >
-                <dt className="text-sm font-semibold" style={{ color: '#1C0A0C' }}>{row.who}</dt>
-                <dd className="text-[15px] font-normal leading-relaxed" style={{ color: 'rgba(28,10,12,0.92)' }}>{row.what}</dd>
+          <dl className={s.rows}>
+            {WHO_PAYS.map(row => (
+              <div key={row.who} className={s.row}>
+                <dt>{row.who}</dt>
+                <dd>{row.what}</dd>
               </div>
             ))}
           </dl>
         </div>
       </section>
 
-      <div className="h-px" style={{ background: 'linear-gradient(90deg,transparent,rgba(140,45,53,0.15),transparent)' }} />
-
-      {/* ── FINAL CTA ── */}
-      <section className="py-32 md:py-48 px-6 relative z-10">
-        <div className="max-w-[800px] mx-auto text-center">
-          <div className="relative">
-            <div className="absolute inset-0 rounded-3xl pointer-events-none blur-3xl" style={{ background: 'radial-gradient(ellipse, rgba(140,45,53,0.1) 0%, transparent 70%)' }} />
-            <div className="space-y-8">
-              <h2 className="text-5xl md:text-7xl font-semibold tracking-tight leading-[0.92]" style={{ color: '#1C0A0C' }}>
-                Your family deserves<br />
-                <span style={{ background: 'linear-gradient(135deg,#8C2D35,#C04E5A)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', backgroundClip: 'text' }}>
-                  honest advice.
-                </span>
-              </h2>
-              <p className="text-xl font-light" style={{ color: '#1C0A0C' }}>
-                Not advice that was bought by the school before you walked in the door.
-              </p>
-              <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-4">
-                <button
-                  onClick={() => setAuthModalOpen(true)}
-                  className="group relative flex items-center gap-2.5 rounded-full px-10 font-semibold text-lg transition-all duration-300 hover:scale-[1.04] active:scale-[0.97] overflow-hidden"
-                  style={{ height: '60px', background: '#8C2D35', color: '#F5EDE5', boxShadow: '0 0 40px rgba(140,45,53,0.4)' }}
-                >
-                  <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity" style={{ background: 'linear-gradient(135deg,rgba(255,255,255,0.12),transparent)' }} />
-                  <span className="relative">Get Started</span>
-                  <ArrowRight className="relative w-5 h-5 group-hover:translate-x-0.5 transition-transform" />
-                </button>
-              </div>
-              <p className="text-sm font-normal" style={{ color: 'rgba(28,10,12,0.65)' }}>
-                Free for students, forever. No commission, as always.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
       {/* ── FAQ ── */}
-      <section className="py-24 md:py-32 px-6 relative z-10">
-        <div className="max-w-[1000px] mx-auto grid md:grid-cols-[1fr_1.4fr] gap-12 md:gap-20">
+      <section className={`${s.wrap} ${s.sec}`}>
+        <div className={s.split}>
+          <RevealHeading className={s.h2} segments={[{ text: 'Questions.' }]} />
           <div>
-            <h2 className="text-4xl md:text-5xl font-semibold tracking-tight leading-[0.98]" style={{ color: '#1C0A0C' }}>
-              Questions.
-            </h2>
-          </div>
-
-          <div style={{ borderTop: '1px solid rgba(140,45,53,0.15)' }}>
             {FAQS.map((item, i) => (
               <FaqItem
                 key={item.q}
@@ -335,6 +268,7 @@ export default function PricingPage() {
                 question={item.q}
                 answer={item.a}
                 open={openFaq === i}
+                dimmed={openFaq !== null && openFaq !== i}
                 onToggle={() => setOpenFaq(o => (o === i ? null : i))}
               />
             ))}
@@ -342,38 +276,37 @@ export default function PricingPage() {
         </div>
       </section>
 
-      <div className="h-px" style={{ background: 'linear-gradient(90deg,transparent,rgba(140,45,53,0.15),transparent)' }} />
+      {/* ── CLOSER ── */}
+      <section className={`${s.wrap} ${s.sec} ${s.closer}`}>
+        <RevealHeading
+          className={s.h2}
+          segments={[{ text: 'Your family deserves' }, { text: 'honest advice.', className: s.accentText }]}
+        />
+        <p className={s.lede}>Not advice that was bought by the school before you walked in the door.</p>
+        <button type="button" onClick={() => setAuthModalOpen(true)} className={`${s.btn} ${s.btnPrimary} ${s.btnLarge}`}>
+          Get Started
+          <ArrowRight className={s.arrow} size={18} strokeWidth={1.75} />
+        </button>
+        <p className={s.note}>Free for students, forever. No commission, as always.</p>
+      </section>
 
       {/* ── FOOTER ── */}
-      <footer className="pt-20 pb-24 px-6 relative z-10">
-        <div className="max-w-[1000px] mx-auto grid gap-12 md:grid-cols-[1.6fr_1fr_1fr_1.2fr]">
-          <div>
-            <p className="text-lg font-semibold tracking-tight" style={{ color: '#1C0A0C' }}>Rivernova</p>
-            <p className="mt-3 text-base leading-relaxed max-w-[30ch]" style={{ color: 'rgba(28,10,12,0.85)' }}>
-              The infrastructure connecting students and institutions.
-            </p>
-          </div>
-          {[
-            { title: 'Product', links: [['Features', '/'], ['Pricing', '/pricing']] },
-            { title: 'Legal', links: [['Privacy', '/privacy'], ['Terms', '/terms']] },
-            { title: 'Contact', links: [[CONTACT_EMAIL, `mailto:${CONTACT_EMAIL}`]] },
-          ].map(col => (
-            <div key={col.title}>
-              <p className="text-[15px] font-semibold" style={{ color: '#1C0A0C' }}>{col.title}</p>
-              <ul className="mt-4 space-y-3">
-                {col.links.map(([label, href]) => (
-                  <li key={label}>
-                    <a
-                      href={href}
-                      className="text-[15px] text-[#1C0A0C]/80 underline decoration-transparent underline-offset-4 transition-colors duration-200 hover:text-[#8C2D35] hover:decoration-[#8C2D35]/40"
-                    >
-                      {label}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
+      <footer className={s.wrap}>
+        <div className={s.foot}>
+          <span className={s.footBrand}>
+            <svg viewBox="0 0 100 100" width="20" height="20" aria-hidden="true">
+              <polygon points="31.4,5 68.6,5 95,31.4 95,68.6 68.6,95 31.4,95 5,68.6 5,31.4" fill="#8C2D35" />
+              <text x="50" y="71" fontSize="58" fontFamily="Georgia, 'Times New Roman', serif" fill="#F5EDE5" textAnchor="middle" fontWeight="bold">R</text>
+            </svg>
+            Rivernova
+          </span>
+          <span className={s.footTagline}>The infrastructure connecting students and institutions.</span>
+          <span className={s.grow} />
+          <Link href="/">Features</Link>
+          <Link href="/pricing">Pricing</Link>
+          <Link href="/privacy">Privacy</Link>
+          <Link href="/terms">Terms</Link>
+          <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
         </div>
       </footer>
 
