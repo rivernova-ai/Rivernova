@@ -177,6 +177,7 @@
 /* ── Plans ── */
 
 .plans {
+  text-align: left;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
@@ -1037,6 +1038,7 @@
 .legalSection ul {
   margin: 0 0 16px;
   padding-left: 20px;
+  list-style: disc;
 }
 
 .legalSection li {

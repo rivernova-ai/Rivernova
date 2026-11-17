@@ -14,7 +14,7 @@ const cumulative = (xs: number[]) => xs.reduce<number[]>((acc, x) => [...acc, (a
 const KPIS = [
   { label: 'Applicants rerouted', value: '318', sub: 'of 412 impacted CS applicants', trend: cumulative(ROUTED) },
   { label: 'Retained tuition', value: '$2.4M', sub: 'from rerouted students', trend: cumulative(ROUTED).map(v => v * 7.55) },
-  { label: 'Transcripts audited', value: '1,280', sub: 'Ohlone / De Anza', trend: TRANSCRIPTS },
+  { label: 'Transcripts audited', value: '1,280', sub: 'From College of Y & College of Z', trend: TRANSCRIPTS },
   { label: 'Advisor hours saved', value: '210', sub: 'vs. manual audit', trend: cumulative(TRANSCRIPTS).map(v => v * 0.164) },
 ];
 
@@ -132,7 +132,12 @@ function WeeklyChart() {
             </g>
           ))}
           {Array.from({ length: WEEKS }, (_, i) => i)
-            .filter(i => i % 2 === 0 || i === WEEKS - 1)
+            .filter(i => {
+              // Every 2nd week on wide charts, every 3rd on narrow; the last week always, unless it would crowd its neighbour.
+              const step = innerW < 420 ? 3 : 2;
+              if (i === WEEKS - 1) return (WEEKS - 1) % step === 0 || (WEEKS - 1) % step >= 2;
+              return i % step === 0;
+            })
             .map(i => (
               <text key={i} className={d.tick} x={x(i)} y={H - 6} textAnchor="middle">
                 W{i + 1}
@@ -203,7 +208,7 @@ export function InstitutionDashboard({ play }: { play: boolean }) {
       </div>
 
       <div className={d.head}>
-        <h3 className={d.title}>SJSU / CSU Transfer &amp; Impaction Triage — Live Cohort</h3>
+        <h3 className={d.title}>University of X — Transfer &amp; Impaction Triage</h3>
         <div className={d.range} aria-hidden>
           <span>30D</span>
           <span>90D</span>

@@ -20,6 +20,7 @@
 
 .bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -28,6 +29,7 @@
 }
 
 .tag {
+  white-space: nowrap;
   font: 500 11.5px/1 var(--mono);
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -322,8 +324,10 @@
   transition: opacity 200ms ease;
 }
 
-.bars:hover .barItem:not(:hover) {
-  opacity: 0.45;
+@media (hover: hover) {
+  .bars:hover .barItem:not(:hover) {
+    opacity: 0.45;
+  }
 }
 
 .barItem:focus-visible {
