@@ -6,6 +6,7 @@ import { CookieConsent } from '@/components/layout/CookieConsent';
 import { AuthModal } from '@/components/auth/AuthModal';
 import { RevealHeading } from '@/components/marketing/RevealHeading';
 import { SiteFooter, CONTACT_EMAIL } from '@/components/marketing/SiteFooter';
+import { Faq, FAQS } from '@/components/marketing/Faq';
 import { ArrowRight } from 'lucide-react';
 import s from '@/components/marketing/marketing.module.css';
 
@@ -46,21 +47,6 @@ const WHO_PAYS = [
   {
     who: 'Campus license',
     what: 'Colleges rolling out campus-wide pay for advisor tools, campus login, and reporting. It never changes how any school ranks.',
-  },
-];
-
-const FAQS = [
-  {
-    q: 'Is it actually free for students?',
-    a: 'Yes. We monetize through B2B enterprise licenses for universities & institutions, never student fees or school kickbacks.',
-  },
-  {
-    q: 'How do universities & institutions use Rivernova?',
-    a: 'Advisors use our zero-config dashboard to audit transcripts in 10 seconds, route impacted students into alternate majors, and track graduation ROI without replacing Slate or PeopleSoft.',
-  },
-  {
-    q: 'How do you protect student data and FERPA compliance?',
-    a: 'Our 6–8 week pilot requires zero student PII. Campus-wide rollouts operate under strict FERPA data-processing agreements with full SSO encryption.',
   },
 ];
 
@@ -110,49 +96,8 @@ function PlanCard({
   );
 }
 
-function FaqItem({
-  id,
-  question,
-  answer,
-  open,
-  dimmed,
-  onToggle,
-}: {
-  id: string;
-  question: string;
-  answer: string;
-  open: boolean;
-  dimmed: boolean;
-  onToggle: () => void;
-}) {
-  return (
-    <div className={`${s.qa} ${open ? s.qaOpen : ''} ${dimmed ? s.qaDimmed : ''}`}>
-      <span aria-hidden className={s.qaLine} />
-      <h3 className={s.qaHeading}>
-        <button
-          type="button"
-          id={`${id}-q`}
-          aria-expanded={open}
-          aria-controls={`${id}-a`}
-          onClick={onToggle}
-          className={s.qaButton}
-        >
-          <span className={s.qaText}>{question}</span>
-          <i aria-hidden className={s.qaIcon} />
-        </button>
-      </h3>
-      <div id={`${id}-a`} role="region" aria-labelledby={`${id}-q`} inert={!open} className={s.qaPanel}>
-        <div>
-          <p className={s.qaAnswer}>{answer}</p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export default function PricingPage() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   return (
     <main className={s.page}>
@@ -178,7 +123,7 @@ export default function PricingPage() {
             price="Pilot"
             tagline="Try it with your advisors for 6–8 weeks."
             features={PILOT_FEATURES}
-            cta="Book a 15-min call"
+            cta="Talk to us"
             href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('Rivernova pilot: 15-min call')}`}
           />
           <PlanCard
@@ -215,19 +160,7 @@ export default function PricingPage() {
       <section className={`${s.wrap} ${s.sec}`}>
         <div className={s.split}>
           <RevealHeading className={s.h2} segments={[{ text: 'Questions.' }]} />
-          <div>
-            {FAQS.map((item, i) => (
-              <FaqItem
-                key={item.q}
-                id={`faq-${i}`}
-                question={item.q}
-                answer={item.a}
-                open={openFaq === i}
-                dimmed={openFaq !== null && openFaq !== i}
-                onToggle={() => setOpenFaq(o => (o === i ? null : i))}
-              />
-            ))}
-          </div>
+          <Faq items={[FAQS.free, FAQS.use, FAQS.data]} />
         </div>
       </section>
 

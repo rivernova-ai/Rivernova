@@ -2,84 +2,85 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { Button } from '@/components/ui/button';
 import { AuthModal } from '@/components/auth/AuthModal';
-import { ArrowRight, LogOut } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
+
+export const DEMO_HREF = `mailto:rivernova.ai@gmail.com?subject=${encodeURIComponent('Rivernova institutional pilot')}`;
+
+const NAV_LINKS = [
+  { label: 'How It Works', href: '/#how-it-works' },
+  { label: 'For Institutions', href: '/#institutions' },
+  { label: 'Pricing', href: '/pricing' },
+];
+
+const btnBase =
+  'inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-[10px] text-[14px] font-medium whitespace-nowrap transition-[background-color,transform] duration-150 active:scale-[0.985] outline-none focus-visible:ring-2 focus-visible:ring-[#8C2D35]/40 focus-visible:ring-offset-2 focus-visible:ring-offset-[#F5EDE5] [-webkit-tap-highlight-color:transparent]';
 
 export const Navbar = () => {
   const [scrolled, setScrolled] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const { user, signOut } = useAuth();
+  const { user } = useAuth();
 
   useEffect(() => {
-    const handleScroll = () => setScrolled(window.scrollY > 50);
-    window.addEventListener('scroll', handleScroll);
+    const handleScroll = () => setScrolled(window.scrollY > 8);
+    handleScroll();
+    window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
   return (
     <>
       <nav
-        className="fixed top-0 left-0 right-0 z-50 py-4 transition-all duration-400"
+        className="fixed top-0 left-0 right-0 z-50 transition-[background-color,box-shadow] duration-300"
         style={{
-          background: scrolled ? 'rgba(245,237,229,0.95)' : 'rgba(245,237,229,0.6)',
-          backdropFilter: 'blur(40px) saturate(180%)',
-          WebkitBackdropFilter: 'blur(40px) saturate(180%)',
-          borderBottom: scrolled ? '1px solid rgba(140,45,53,0.12)' : '1px solid rgba(140,45,53,0.06)',
+          background: scrolled ? 'rgba(245,237,229,0.86)' : 'rgba(245,237,229,0)',
+          backdropFilter: scrolled ? 'blur(16px) saturate(160%)' : 'none',
+          WebkitBackdropFilter: scrolled ? 'blur(16px) saturate(160%)' : 'none',
+          boxShadow: scrolled ? '0 1px 0 rgba(28,10,12,0.1)' : '0 1px 0 rgba(28,10,12,0)',
         }}
       >
-        <div className="max-w-[1200px] mx-auto px-6 flex justify-between items-center">
-          <Link href="/" className="flex items-center gap-2.5 group">
-            <svg viewBox="0 0 100 100" className="w-8 h-8 flex-shrink-0 drop-shadow-[0_2px_6px_rgba(140,45,53,0.3)] group-hover:drop-shadow-[0_2px_12px_rgba(140,45,53,0.5)] transition-all" aria-hidden="true">
+        <div className="max-w-[1240px] mx-auto h-16 px-5 md:px-8 grid grid-cols-[1fr_auto] lg:grid-cols-[1fr_auto_1fr] items-center gap-4">
+          <Link href="/" className="flex items-center gap-2.5 justify-self-start rounded-md outline-none focus-visible:ring-2 focus-visible:ring-[#8C2D35]/40">
+            <svg viewBox="0 0 100 100" className="w-7 h-7 flex-shrink-0" aria-hidden="true">
               <polygon points="31.4,5 68.6,5 95,31.4 95,68.6 68.6,95 31.4,95 5,68.6 5,31.4" fill="#8C2D35" />
               <text x="50" y="71" fontSize="58" fontFamily="Georgia, 'Times New Roman', serif" fill="#F5EDE5" textAnchor="middle" fontWeight="bold">R</text>
             </svg>
-            <span className="text-xl font-bold tracking-tight" style={{ color: '#1C0A0C' }}>Rivernova</span>
+            <span className="text-[17px] font-semibold tracking-tight" style={{ color: '#1C0A0C' }}>Rivernova</span>
           </Link>
 
-          <div className="flex items-center gap-4">
-            <Link
-              href="/#how-it-works"
-              className="hidden md:block text-sm font-medium transition-colors"
-              style={{ color: '#1C0A0C' }}
-              onMouseEnter={e => (e.currentTarget.style.color = '#8C2D35')}
-              onMouseLeave={e => (e.currentTarget.style.color = '#1C0A0C')}
-            >
-              How It Works
-            </Link>
-            <Link
-              href="/pricing"
-              className="hidden md:block text-sm font-medium transition-colors"
-              style={{ color: '#1C0A0C' }}
-              onMouseEnter={e => (e.currentTarget.style.color = '#8C2D35')}
-              onMouseLeave={e => (e.currentTarget.style.color = '#1C0A0C')}
-            >
-              Pricing
-            </Link>
-
-            {user ? (
-              <div className="flex items-center gap-3 ml-4">
-                <Link href="/dashboard">
-                  <Button variant="ghost" style={{ color: '#1C0A0C' }}>Dashboard</Button>
-                </Link>
-                <Button
-                  variant="outline"
-                  style={{ borderColor: 'rgba(140,45,53,0.2)', color: '#1C0A0C', background: 'rgba(140,45,53,0.04)' }}
-                  onClick={() => signOut()}
-                >
-                  <LogOut className="w-4 h-4 mr-2" />Sign Out
-                </Button>
-              </div>
-            ) : (
-              <Button
-                onClick={() => setAuthModalOpen(true)}
-                className="ml-4 rounded-xl text-white border-0 px-6"
-                style={{ background: '#8C2D35', boxShadow: '0 0 20px rgba(140,45,53,0.3)' }}
+          <div className="hidden lg:flex items-center gap-1">
+            {NAV_LINKS.map(link => (
+              <Link
+                key={link.label}
+                href={link.href}
+                className="px-3 py-2 rounded-lg text-[14px] font-medium text-[#1C0A0C]/75 transition-colors duration-150 hover:text-[#1C0A0C] hover:bg-[#1C0A0C]/[0.05]"
               >
-                Get Started <ArrowRight className="w-4 h-4 ml-2" />
-              </Button>
+                {link.label}
+              </Link>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2 justify-self-end">
+            {user ? (
+              <Link href="/dashboard" className={`${btnBase} hidden sm:inline-flex text-[#1C0A0C] bg-transparent hover:bg-[#1C0A0C]/[0.06]`}>
+                Student Portal
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setAuthModalOpen(true)}
+                className={`${btnBase} hidden sm:inline-flex text-[#1C0A0C] bg-transparent hover:bg-[#1C0A0C]/[0.06]`}
+                style={{ boxShadow: 'inset 0 0 0 1px rgba(28,10,12,0.16)' }}
+              >
+                Student Portal <span className="text-[#1C0A0C]/55">(Free)</span>
+              </button>
             )}
+            <a href={DEMO_HREF} className={`${btnBase} group bg-[#8C2D35] text-[#F5EDE5] hover:bg-[#6E222A]`}>
+              <span className="hidden sm:inline">Book Institutional Pilot</span>
+              <span className="sm:hidden">Book Pilot</span>
+              <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" strokeWidth={1.75} />
+            </a>
           </div>
         </div>
       </nav>
