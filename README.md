@@ -1,5 +1,5 @@
 # Rivernova
-The consultant alternative for college lists.
+The Infrastructure for Institutions & Students.
 >.**Live product:** https://rivernova.vercel.app
 
 ## The Problem
