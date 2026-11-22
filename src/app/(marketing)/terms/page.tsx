@@ -74,7 +74,6 @@ const SECTIONS: LegalSection[] = [
       <>
         <p><strong>Students:</strong> Rivernova is free for students. There is no student subscription and no charge for any student feature.</p>
         <p><strong>Institutions:</strong> pilots and campus licenses are set out in a separate written agreement between Rivernova and the institution. That agreement governs pricing, payment, and data handling for the institution.</p>
-        <p><strong>Earlier subscriptions:</strong> if you bought a subscription before Rivernova became free for students, you can cancel it any time from your dashboard, and you will not be charged again after cancelling.</p>
       </>
     ),
   },
