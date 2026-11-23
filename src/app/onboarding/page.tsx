@@ -50,8 +50,8 @@ export default function OnboardingPage() {
 
   if (authLoading || checking) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
-        <Loader2 className="w-8 h-8 animate-spin text-indigo-500" />
+      <div className="flex items-center justify-center min-h-screen" style={{ background: '#F5EDE5' }}>
+        <Loader2 className="w-6 h-6 animate-spin" style={{ color: '#8C2D35' }} aria-label="Loading" />
       </div>
     );
   }

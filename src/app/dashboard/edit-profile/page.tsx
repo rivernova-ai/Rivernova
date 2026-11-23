@@ -496,7 +496,8 @@ export default function EditProfilePage() {
 
       if (saveError) throw new Error(saveError.message);
       setHasChanges(false);
-      router.push('/dashboard');
+      // Profile changed — have the dashboard re-run matching on arrival.
+      router.push('/dashboard?refresh=1');
     } catch (err) {
       console.error(err);
       alert(err instanceof Error ? err.message : 'Failed to save. Please try again.');

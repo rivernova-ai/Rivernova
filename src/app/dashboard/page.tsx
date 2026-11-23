@@ -267,6 +267,30 @@ export default function Dashboard() {
     init();
   }, [user, loading, router]);
 
+  // Start matching on its own: right after onboarding / a profile edit (?refresh=1),
+  // or whenever a finished profile has no saved matches yet. Runs once per visit.
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (checking || !profile || searching || autoStarted.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const refresh = params.has('refresh');
+    if (!refresh && results.length > 0) return;
+    // Deferred (and guarded inside the callback) so a dev double-run can't cancel it.
+    const t = setTimeout(() => {
+      if (autoStarted.current) return;
+      autoStarted.current = true;
+      if (refresh) {
+        params.delete('refresh');
+        const qs = params.toString();
+        window.history.replaceState(null, '', `/dashboard${qs ? `?${qs}` : ''}`);
+      }
+      searchSchools();
+    }, 0);
+    return () => clearTimeout(t);
+    // searchSchools is recreated every render; this should only fire when loading finishes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checking, profile]);
+
   const handleModeChange = async (mode: 'domestic' | 'international') => {
     if (!user) return;
     await createClient().from('profiles').update({ mode }).eq('id', user.id);

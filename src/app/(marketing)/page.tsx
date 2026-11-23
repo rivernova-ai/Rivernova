@@ -24,8 +24,8 @@ const PROBLEMS = [
     desc: 'Record application surges force advisors to manually reject qualified students instead of routing them into open, high-ROI majors.',
   },
   {
-    title: 'Transfer & Cal-GETC chaos',
-    desc: 'Advisors spend 20+ minutes per student manually auditing community college transcripts across shifting articulation rules.',
+    title: 'Stuck in spreadsheets',
+    desc: 'Connecting any new tool to Slate or PeopleSoft takes months of IT work, so advisors copy student data between spreadsheets by hand.',
   },
   {
     title: 'Blind upstream demand',
@@ -34,10 +34,6 @@ const PROBLEMS = [
 ];
 
 const MODULES = [
-  {
-    title: 'Cal-GETC & Articulation Auto-Auditor',
-    desc: 'Ingests community college transcripts and flags missing transfer units in 10 seconds.',
-  },
   {
     title: 'Impaction & Alternate-Major Router',
     desc: 'Recaptures rejected applicants from impacted programs into eligible, high-ROI degree pathways automatically.',
@@ -48,7 +44,7 @@ const MODULES = [
   },
   {
     title: 'Zero-Friction Legacy Overlay',
-    desc: 'Exports clean CSV/JSON directly into Technolutions Slate and Oracle PeopleSoft without IT integration delays.',
+    desc: 'Exports clean CSV/JSON directly into Technolutions Slate and Oracle PeopleSoft without integration delays.',
   },
 ];
 
@@ -237,7 +233,7 @@ export default function Home() {
       <section id="institutions" className={`${s.wrap} ${s.sec}`} style={{ scrollMarginTop: 80 }}>
         <div className={s.secHead}>
           <span className={`${s.tag} ${s.sectionTag}`}>Core infrastructure</span>
-          <RevealHeading className={s.h2} segments={[{ text: 'One overlay.' }, { text: 'Four modules.', className: s.fade }]} />
+          <RevealHeading className={s.h2} segments={[{ text: 'One overlay.' }, { text: 'Three modules.', className: s.fade }]} />
         </div>
         <div className={s.modules}>
           {MODULES.map((m, i) => (
