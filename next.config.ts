@@ -61,10 +61,11 @@ const nextConfig: NextConfig = {
         source: "/(.*)",
         headers: securityHeaders,
       },
-      {
-        source: "/transfer-watch",
-        headers: [{ key: "Content-Security-Policy", value: transferWatchCsp }],
-      },
+      // Production only: the dev server needs a live-reload connection (and eval),
+      // which connect-src 'none' blocks, leaving the page non-interactive locally.
+      ...(process.env.NODE_ENV === "production"
+        ? [{ source: "/transfer-watch", headers: [{ key: "Content-Security-Policy", value: transferWatchCsp }] }]
+        : []),
     ];
   },
 };
