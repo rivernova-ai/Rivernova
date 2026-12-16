@@ -2,30 +2,40 @@
 import RULES from './rules.json';
 import type { StudentRow } from './schema';
 
-export type Severity = 'red' | 'yellow' | 'green';
+/** Severity of one reason. */
+export type Severity = 'red' | 'yellow';
+/** A student's overall status. "unknown" = not enough data to call them on track. */
+export type Status = 'red' | 'yellow' | 'unknown' | 'green';
 
 export interface Reason {
-  severity: Exclude<Severity, 'green'>;
+  severity: Severity;
+  /** For the counselor: names the fact, e.g. "Withdrew from MATH 1B". */
   text: string;
+  /** For the student: one plain sentence used in the draft nudge. */
+  ask: string;
   /** Within a severity, lower ranks first (deadlines before W/F before units...). */
   rank: number;
 }
 
-const RANK = { deadline: 0, wf: 1, units: 2, gpa: 3, ge: 4, contact: 5, prep: 6, adt: 7 } as const;
+const RANK = { deadline: 0, wf: 1, units: 2, gpa: 3, ge: 4, contact: 5, aid: 6, prep: 7, adt: 8 } as const;
 
 export interface Evaluated {
   row: StudentRow;
-  status: Severity;
+  status: Status;
   reasons: Reason[];
-  /** True when no rule could run because the file lacks every field they need. */
+  /** Core facts this row doesn't have, e.g. ["GPA", "units"]. */
+  missing: string[];
+  /** True when no rule could run at all. */
   noData: boolean;
   lastContact: Date | null;
   daysSinceContact: number | null;
   targetType: 'UC' | 'CSU' | null;
 }
 
-export const STATUS_LABEL: Record<Severity, string> = { red: 'Reach out', yellow: 'Watch', green: 'On track' };
-const ORDER: Record<Severity, number> = { red: 0, yellow: 1, green: 2 };
+export const STATUS_LABEL: Record<Status, string> = {
+  red: 'Reach out', yellow: 'Watch', unknown: 'Check file', green: 'On track',
+};
+const ORDER: Record<Status, number> = { red: 0, yellow: 1, unknown: 2, green: 3 };
 
 // ── dates ────────────────────────────────────────────────────────────────────
 
@@ -92,6 +102,8 @@ const num = (v: string | undefined): number | null => {
 const list = (v: string | undefined) => (v ?? '').split(/[;|]/).map(x => x.trim()).filter(Boolean);
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const fmt1 = (n: number) => (Math.round(n * 100) / 100).toString();
+const joinAnd = (xs: string[]) =>
+  xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
 
 function inferTargetType(row: StudentRow): 'UC' | 'CSU' | null {
   const t = (row.target_type ?? '').trim().toUpperCase();
@@ -103,13 +115,21 @@ function inferTargetType(row: StudentRow): 'UC' | 'CSU' | null {
   return null;
 }
 
+/** TAG is offered only at some UC campuses (not UC Berkeley, UCLA or UC San Diego). */
+function campusOffersTag(campus: string | undefined): boolean {
+  const c = (campus ?? '').toLowerCase();
+  return RULES.tagCampusKeywords.some(k => c.includes(k));
+}
+
 // ── rules ────────────────────────────────────────────────────────────────────
 
 export function evaluate(row: StudentRow): Evaluated {
   const reasons: Reason[] = [];
+  const missing: string[] = [];
   let ran = 0;
   const targetType = inferTargetType(row);
   const asOfYear = AS_OF.getUTCFullYear();
+  const push = (r: Reason) => reasons.push(r);
 
   // W / F courses (also feeds rule 1)
   const wf = list(row.courses_failed_withdrawn)
@@ -123,43 +143,61 @@ export function evaluate(row: StudentRow): Evaluated {
   if (has(row.calgetc_areas_complete)) {
     ran++;
     const done = new Set(list(row.calgetc_areas_complete).map(a => a.toUpperCase()));
-    const missing = RULES.geRequiredAreas.filter(a => !done.has(a.toUpperCase()));
-    if (missing.length) {
-      reasons.push({ severity: wf.length ? 'red' : 'yellow', rank: RANK.ge, text: `Missing Cal-GETC ${missing.join(', ')}` });
+    const gaps = RULES.geRequiredAreas.filter(a => !done.has(a.toUpperCase()));
+    if (gaps.length) {
+      push({
+        severity: wf.length ? 'red' : 'yellow', rank: RANK.ge,
+        text: `Missing Cal-GETC ${gaps.join(', ')}`,
+        ask: `You still need Cal-GETC ${gaps.length === 1 ? 'area' : 'areas'} ${joinAnd(gaps)}, and we want to make sure they fit your plan.`,
+      });
     }
-  }
+  } else missing.push('Cal-GETC areas');
 
   // 2. Units
-  const done = num(row.cc_units_completed);
+  const unitsDone = num(row.cc_units_completed);
   const inProg = num(row.units_in_progress);
-  if (done !== null || inProg !== null) {
+  if (unitsDone !== null || inProg !== null) {
     ran++;
-    const total = (done ?? 0) + (inProg ?? 0);
+    const total = (unitsDone ?? 0) + (inProg ?? 0);
     const short = RULES.unitsTarget - total;
     if (short > 0) {
-      const text = `${fmt1(total)} units completed or in progress, ${fmt1(short)} short of ${RULES.unitsTarget}`;
-      reasons.push({ severity: short > RULES.unitsShortRedOver ? 'red' : 'yellow', rank: RANK.units, text });
+      push({
+        severity: short > RULES.unitsShortRedOver ? 'red' : 'yellow', rank: RANK.units,
+        text: `${fmt1(total)} units completed or in progress, ${fmt1(short)} short of ${RULES.unitsTarget}`,
+        ask: `You have ${fmt1(total)} units done or in progress, and transfer usually needs ${RULES.unitsTarget}. Let's map out the rest.`,
+      });
     }
-  }
+  } else missing.push('units');
 
   // 3. GPA
   const gpa = num(row.cum_gpa);
-  if (gpa !== null && targetType) {
+  if (gpa === null) missing.push('GPA');
+  else if (!targetType) missing.push('UC or CSU target');
+  else {
     ran++;
     const floor = targetType === 'UC' ? RULES.gpaFloorUC : RULES.gpaFloorCSU;
     if (gpa < floor) {
-      reasons.push({ severity: 'red', rank: RANK.gpa, text: `GPA ${fmt1(gpa)}, below the ${targetType} minimum of ${floor.toFixed(1)}` });
+      push({
+        severity: 'red', rank: RANK.gpa,
+        text: `GPA ${fmt1(gpa)}, below the ${targetType} minimum of ${floor.toFixed(1)}`,
+        ask: `Your GPA is below the ${targetType} transfer minimum, and we'd like to talk through options.`,
+      });
     } else if (gpa <= floor + RULES.gpaWarnMargin + 1e-9) {
-      reasons.push({ severity: 'yellow', rank: RANK.gpa, text: `GPA ${fmt1(gpa)}, within ${RULES.gpaWarnMargin} of the ${targetType} minimum of ${floor.toFixed(1)}` });
+      push({
+        severity: 'yellow', rank: RANK.gpa,
+        text: `GPA ${fmt1(gpa)}, within ${RULES.gpaWarnMargin} of the ${targetType} minimum of ${floor.toFixed(1)}`,
+        ask: `Your GPA is close to the ${targetType} transfer minimum, so this term's grades matter.`,
+      });
     }
   }
 
-  // 4. W or F
-  // A present-but-blank column means "no W/F", so the rule still counts as run.
+  // 4. W or F — a present-but-blank column means "none", so the rule still counts as run.
   if (row.courses_failed_withdrawn !== undefined) {
     ran++;
     for (const x of wf) {
-      reasons.push({ severity: 'red', rank: RANK.wf, text: x.grade === 'W' ? `Withdrew from ${x.course}` : `Failed ${x.course}` });
+      push(x.grade === 'W'
+        ? { severity: 'red', rank: RANK.wf, text: `Withdrew from ${x.course}`, ask: `We saw a W in ${x.course} and want to check how it affects your transfer plan.` }
+        : { severity: 'red', rank: RANK.wf, text: `Failed ${x.course}`, ask: `We saw ${x.course} didn't go as planned and want to help you adjust your transfer plan.` });
     }
   }
 
@@ -172,17 +210,18 @@ export function evaluate(row: StudentRow): Evaluated {
       ran++;
       if (appliedUc === false) {
         const d = until(RULES.deadlines.uc_app);
-        if (d < 0) reasons.push({ severity: 'red', rank: RANK.deadline, text: 'UC application deadline passed, not applied' });
-        else if (d <= soon) reasons.push({ severity: 'yellow', rank: RANK.deadline, text: `UC application due in ${plural(d, 'day')}, not applied` });
+        if (d < 0) push({ severity: 'red', rank: RANK.deadline, text: 'UC application deadline passed, not applied', ask: "The UC application deadline has passed and we don't see an application from you. Let's talk about your options." });
+        else if (d <= soon) push({ severity: 'yellow', rank: RANK.deadline, text: `UC application due in ${plural(d, 'day')}, not applied`, ask: `Your UC application is due in ${plural(d, 'day')}.` });
       }
     }
+    // TAG: only for campuses that offer it.
     const tag = yn(row.tag_filed);
-    if (tag !== null) {
+    if (tag !== null && campusOffersTag(row.target_campus)) {
       ran++;
       if (tag === false) {
         const d = until(RULES.deadlines.uc_tag);
-        if (d < 0) reasons.push({ severity: 'yellow', rank: RANK.deadline, text: 'TAG deadline passed, not filed' });
-        else if (d <= soon) reasons.push({ severity: 'yellow', rank: RANK.deadline, text: `TAG due in ${plural(d, 'day')}, not filed` });
+        if (d < 0) push({ severity: 'yellow', rank: RANK.deadline, text: 'TAG deadline passed, not filed', ask: "The TAG deadline for this year has passed and we don't see one on file. Let's plan your next step." });
+        else if (d <= soon) push({ severity: 'yellow', rank: RANK.deadline, text: `TAG due in ${plural(d, 'day')}, not filed`, ask: `Your TAG is due in ${plural(d, 'day')}.` });
       }
     }
   } else if (targetType === 'CSU') {
@@ -191,8 +230,24 @@ export function evaluate(row: StudentRow): Evaluated {
       ran++;
       if (appliedCsu === false) {
         const d = until(RULES.deadlines.csu_app);
-        if (d < 0) reasons.push({ severity: 'red', rank: RANK.deadline, text: 'CSU application deadline passed, not applied' });
-        else if (d <= soon) reasons.push({ severity: 'yellow', rank: RANK.deadline, text: `CSU application due in ${plural(d, 'day')}, not applied` });
+        if (d < 0) push({ severity: 'red', rank: RANK.deadline, text: 'CSU application deadline passed, not applied', ask: "The CSU application deadline has passed and we don't see an application from you. Let's talk about your options." });
+        else if (d <= soon) push({ severity: 'yellow', rank: RANK.deadline, text: `CSU application due in ${plural(d, 'day')}, not applied`, ask: `Your CSU application is due in ${plural(d, 'day')}.` });
+      }
+    }
+  }
+
+  // 5b. Supplemental application — only if the file has the column.
+  const supp = yn(row.supplemental_submitted);
+  if (supp !== null) {
+    ran++;
+    if (supp === false) {
+      if (targetType === 'UC') {
+        const d = until(RULES.deadlines.uc_supplemental);
+        if (d < 0) push({ severity: 'red', rank: RANK.deadline, text: 'Supplemental deadline passed, not submitted', ask: "The supplemental deadline has passed and we don't see yours. Let's check what you can still do." });
+        else if (d <= soon) push({ severity: 'yellow', rank: RANK.deadline, text: `Supplemental due in ${plural(d, 'day')}, not submitted`, ask: `Your supplemental application is due in ${plural(d, 'day')}.` });
+        else push({ severity: 'yellow', rank: RANK.deadline, text: 'Supplemental application not submitted', ask: "We don't see your supplemental application yet." });
+      } else {
+        push({ severity: 'yellow', rank: RANK.deadline, text: 'Supplemental application not submitted', ask: "We don't see your supplemental application yet." });
       }
     }
   }
@@ -203,18 +258,26 @@ export function evaluate(row: StudentRow): Evaluated {
   if (lastContact) {
     ran++;
     daysSinceContact = daysBetween(lastContact, AS_OF);
+    const ask = "It's been a while since we last met, and we want to make sure your transfer plan is on track.";
     if (daysSinceContact > RULES.noContactRedDays) {
-      reasons.push({ severity: 'red', rank: RANK.contact, text: `No counselor contact in ${daysSinceContact} days` });
+      push({ severity: 'red', rank: RANK.contact, text: `No counselor contact in ${daysSinceContact} days`, ask });
     } else if (daysSinceContact > RULES.noContactYellowDays) {
-      reasons.push({ severity: 'yellow', rank: RANK.contact, text: `No counselor contact in ${daysSinceContact} days` });
+      push({ severity: 'yellow', rank: RANK.contact, text: `No counselor contact in ${daysSinceContact} days`, ask });
     }
+  } else missing.push('last counselor contact');
+
+  // 6b. Financial aid file — only if the file has the column.
+  const aid = yn(row.finaid_complete);
+  if (aid !== null) {
+    ran++;
+    if (aid === false) push({ severity: 'yellow', rank: RANK.aid, text: 'Financial aid file incomplete', ask: 'Your financial aid file looks incomplete, and we can help you sort out what is missing.' });
   }
 
   // 7. Major prep
   const prep = yn(row.major_prep_complete);
   if (prep !== null) {
     ran++;
-    if (prep === false) reasons.push({ severity: 'yellow', rank: RANK.prep, text: 'Major prep incomplete' });
+    if (prep === false) push({ severity: 'yellow', rank: RANK.prep, text: 'Major prep incomplete', ask: 'You still have major prep courses to finish for your target school.' });
   }
 
   // 8. Course not on the ADT list
@@ -222,18 +285,20 @@ export function evaluate(row: StudentRow): Evaluated {
     ran++;
     for (const c of list(row.courses_in_progress)) {
       if (/not on adt list/i.test(c)) {
-        const course = c.replace(/\(.*?\)/g, '').replace(/not on adt list/i, '').replace(/[-–,:]+\s*$/, '').trim();
-        reasons.push({ severity: 'yellow', rank: RANK.adt, text: `Enrolled in ${course || c}, not on ADT list` });
+        const course = c.replace(/\(.*?\)/g, '').replace(/not on adt list/i, '').replace(/[-–,:]+\s*$/, '').trim() || c;
+        push({ severity: 'yellow', rank: RANK.adt, text: `Enrolled in ${course}, not on ADT list`, ask: `${course} doesn't count toward your ADT, so let's check your schedule.` });
       }
     }
   }
 
-  reasons.sort((a, b) => ORDER[a.severity] - ORDER[b.severity] || a.rank - b.rank);
-  const status: Severity = reasons.some(r => r.severity === 'red')
-    ? 'red'
-    : reasons.length ? 'yellow' : 'green';
+  reasons.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'red' ? -1 : 1) || a.rank - b.rank);
 
-  return { row, status, reasons, noData: ran === 0, lastContact, daysSinceContact, targetType };
+  // Unknown is not on track: with no flags but missing core facts, say "Check file".
+  const status: Status = reasons.some(r => r.severity === 'red')
+    ? 'red'
+    : reasons.length ? 'yellow' : missing.length ? 'unknown' : 'green';
+
+  return { row, status, reasons, missing, noData: ran === 0, lastContact, daysSinceContact, targetType };
 }
 
 export function evaluateAll(rows: StudentRow[]): Evaluated[] {

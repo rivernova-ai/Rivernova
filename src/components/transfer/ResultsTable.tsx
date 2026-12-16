@@ -1,14 +1,22 @@
 'use client';
 
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { STATUS_LABEL, type Evaluated, type Severity } from '@/lib/transfer/engine';
+import { STATUS_LABEL, type Evaluated, type Status } from '@/lib/transfer/engine';
 import { nudgeFor } from '@/lib/transfer/nudge';
 import s from './watch.module.css';
 
-const STATUS_CLASS: Record<Severity, string> = { red: s.sRed, yellow: s.sYellow, green: s.sGreen };
+const STATUS_CLASS: Record<Status, string> = { red: s.sRed, yellow: s.sYellow, unknown: s.sGray, green: s.sGreen };
 
 /** Status is a word plus a shape, never color alone. */
-export function StatusIcon({ status }: { status: Severity }) {
+export function StatusIcon({ status }: { status: Status }) {
+  if (status === 'unknown') {
+    return (
+      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+        <circle cx="7" cy="7" r="5.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeDasharray="2.2 1.8" />
+        <path d="M5.6 5.6a1.5 1.5 0 112.1 1.4c-.5.2-.7.5-.7 1M7 9.8v.1" stroke="currentColor" strokeWidth="1.4" fill="none" strokeLinecap="round" />
+      </svg>
+    );
+  }
   if (status === 'red') {
     return (
       <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
@@ -33,7 +41,7 @@ export function StatusIcon({ status }: { status: Severity }) {
   );
 }
 
-function StatusPill({ status }: { status: Severity }) {
+function StatusPill({ status }: { status: Status }) {
   return (
     <span className={`${s.status} ${STATUS_CLASS[status]}`}>
       <StatusIcon status={status} />
@@ -157,8 +165,8 @@ export function ResultsTable({
                     )}
                   </td>
                   <td>
-                    {e.noData ? (
-                      <span className={s.muted}>Not in this file</span>
+                    {top.length === 0 && e.missing.length ? (
+                      <span className={s.muted}>Not in this file: {e.missing.join(', ')}</span>
                     ) : top.length ? (
                       <ul className={s.why}>
                         {top.map((r, i) => <li key={i}>{r.text}</li>)}
@@ -190,6 +198,9 @@ export function ResultsTable({
                             </ul>
                           ) : (
                             <p className={s.fine}>{e.noData ? 'Not in this file: none of the rules had the columns they need.' : 'No rule flagged this student.'}</p>
+                          )}
+                          {e.missing.length > 0 && (
+                            <p className={s.fine}>Not in this file: {e.missing.join(', ')}. Those rules were skipped.</p>
                           )}
                         </div>
                         <div>

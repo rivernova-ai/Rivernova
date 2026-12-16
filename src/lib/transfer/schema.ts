@@ -5,6 +5,8 @@ export const FIELDS = [
   'student_id', 'name', 'major', 'target_campus', 'target_type', 'target_adt', 'cum_gpa',
   'cc_units_completed', 'units_in_progress', 'calgetc_areas_complete', 'major_prep_complete',
   'courses_in_progress', 'courses_failed_withdrawn', 'applied_csu', 'applied_uc', 'tag_filed', 'last_contact',
+  // Optional: only used when an export includes them.
+  'supplemental_submitted', 'finaid_complete',
 ] as const;
 
 export type Field = (typeof FIELDS)[number];
@@ -28,7 +30,15 @@ export const FIELD_LABELS: Record<Field, string> = {
   applied_uc: 'Applied to UC (Y/N)',
   tag_filed: 'TAG filed (Y/N)',
   last_contact: 'Last counselor contact',
+  supplemental_submitted: 'Supplemental submitted (Y/N)',
+  finaid_complete: 'Financial aid file complete (Y/N)',
 };
+
+/** Columns the core rules depend on. A file missing these gets a warning. */
+export const CORE_FIELDS: Field[] = [
+  'name', 'target_campus', 'cum_gpa', 'cc_units_completed', 'calgetc_areas_complete',
+  'courses_failed_withdrawn', 'last_contact',
+];
 
 /** Normalized header text (lowercase, letters and digits only) → field. */
 const ALIASES: Record<Field, string[]> = {
@@ -49,6 +59,8 @@ const ALIASES: Record<Field, string[]> = {
   applied_uc: ['applieduc', 'ucapplied', 'ucapp'],
   tag_filed: ['tagfiled', 'tag'],
   last_contact: ['lastcontact', 'lastcheckin', 'lastcounselorcontact', 'lastappointment', 'lastvisit'],
+  supplemental_submitted: ['supplementalsubmitted', 'supplemental', 'supplementaldone', 'supplementalcomplete'],
+  finaid_complete: ['finaidcomplete', 'financialaidcomplete', 'finaid', 'financialaid', 'aidcomplete', 'fafsacomplete'],
 };
 
 export const normalizeHeader = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, '');

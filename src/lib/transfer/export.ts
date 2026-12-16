@@ -8,6 +8,13 @@ export function isoDate(d: Date | null): string {
   return d ? d.toISOString().slice(0, 10) : '';
 }
 
+/** Every reason, plus what the file didn't have — same facts as the screen. */
+export function whyText(e: Evaluated): string {
+  const parts = e.reasons.map(r => r.text);
+  if (e.missing.length) parts.push(`Not in this file: ${e.missing.join(', ')}`);
+  return parts.length ? parts.join('; ') : 'Nothing flagged';
+}
+
 /** Mirrors the screen: Status stays the flag; Contacted is yes/no. */
 export function toCsv(rows: Evaluated[], contacted: Set<number>): string {
   const lines = [
@@ -19,7 +26,7 @@ export function toCsv(rows: Evaluated[], contacted: Set<number>): string {
         e.row.major ?? '',
         e.row.target_campus ?? '',
         isoDate(e.lastContact) || (e.row.last_contact ?? ''),
-        e.noData ? 'Not in this file' : e.reasons.length ? e.reasons.map(r => r.text).join('; ') : 'On track',
+        whyText(e),
         contacted.has(e.row._row) ? 'yes' : 'no',
       ].map(v => esc(String(v))).join(','),
     ),

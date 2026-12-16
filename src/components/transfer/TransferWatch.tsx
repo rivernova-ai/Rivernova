@@ -3,8 +3,8 @@
 import { useMemo, useState } from 'react';
 import { marketingFontVars } from '@/components/marketing/fonts';
 import { parseCsvText, parseFile, type ParsedFile } from '@/lib/transfer/parse';
-import { applyMapping, autoMap, FIELDS, type Mapping } from '@/lib/transfer/schema';
-import { AS_OF, evaluateAll, type Severity } from '@/lib/transfer/engine';
+import { applyMapping, autoMap, CORE_FIELDS, FIELD_LABELS, type Mapping } from '@/lib/transfer/schema';
+import { AS_OF, evaluateAll, type Status } from '@/lib/transfer/engine';
 import { downloadCsv, toCsv } from '@/lib/transfer/export';
 import { SAMPLE_CSV, SAMPLE_FILENAME } from '@/lib/transfer/sample';
 import { FileDrop } from './FileDrop';
@@ -40,23 +40,36 @@ export function TransferWatch() {
   );
 
   const counts = useMemo(() => {
-    const c: Record<Severity, number> = { red: 0, yellow: 0, green: 0 };
+    const c: Record<Status, number> = { red: 0, yellow: 0, unknown: 0, green: 0 };
     for (const r of results) c[r.status] += 1;
     return c;
   }, [results]);
 
-  const needsMapper = data.source.kind === 'file' && FIELDS.some(f => data.mapping[f] === undefined);
+  // Core columns this file lacks. Rules that need them are skipped, and we say so.
+  const missingCore = CORE_FIELDS.filter(f => data.mapping[f] === undefined);
+  const needsMapper = data.source.kind === 'file' && missingCore.length > 0;
+  const currentName = data.source.kind === 'sample' ? 'the sample file' : data.source.name;
+
+  const confirmReplace = () =>
+    contacted.size === 0 ||
+    window.confirm(`You marked ${contacted.size} ${contacted.size === 1 ? 'student' : 'students'} as contacted. Loading a new file clears those marks. Export CSV first if you want to keep them. Continue?`);
 
   const onFile = async (file: File) => {
     setError(null);
+    if (!confirmReplace()) return;
     setBusy(true);
     try {
       const parsed = await parseFile(file);
-      if (!parsed.headers.length || !parsed.rows.length) throw new Error('That file has no rows to read.');
-      setData({ source: { kind: 'file', name: file.name }, parsed, mapping: autoMap(parsed.headers) });
+      if (!parsed.headers.length || !parsed.rows.length) throw new Error('it has no rows to read.');
+      const mapping = autoMap(parsed.headers);
+      if (Object.keys(mapping).length === 0) {
+        throw new Error('it doesn\u2019t look like a student export. None of its columns match fields like Name, Major, GPA, Units or Last check-in.');
+      }
+      setData({ source: { kind: 'file', name: file.name }, parsed, mapping });
       setContacted(new Set());
     } catch (e) {
-      setError(e instanceof Error ? `Couldn't read that file. ${e.message}` : "Couldn't read that file.");
+      const why = e instanceof Error ? e.message : 'the file could not be read.';
+      setError(`Didn\u2019t load ${file.name}: ${why} Still showing ${currentName}.`);
     } finally {
       setBusy(false);
     }
@@ -116,7 +129,7 @@ export function TransferWatch() {
               <button
                 type="button"
                 className={`${s.btn} ${data.source.kind === 'sample' ? s.btnQuiet : s.btnPrimary}`}
-                onClick={() => { setData(loadSample()); setContacted(new Set()); setError(null); }}
+                onClick={() => { if (!confirmReplace()) return; setData(loadSample()); setContacted(new Set()); setError(null); }}
               >
                 Load sample
               </button>
@@ -126,15 +139,22 @@ export function TransferWatch() {
           <p className={s.fileLine} style={{ marginTop: 10 }} aria-live="polite">
             {busy
               ? 'Reading the file in your browser…'
-              : `Showing ${data.source.kind === 'sample' ? 'the sample file' : data.source.name} · ${results.length} students${data.parsed.headerLine > 1 ? ` · header found on row ${data.parsed.headerLine}` : ''}`}
+              : `Showing ${data.source.kind === 'sample' ? 'the sample file' : data.source.name} · ${results.length} ${results.length === 1 ? 'student' : 'students'}${data.parsed.headerLine > 1 ? ` · header found on row ${data.parsed.headerLine}` : ''}`}
           </p>
           {error && <p className={s.error} role="alert">{error}</p>}
+          {data.source.kind === 'file' && missingCore.length > 0 && (
+            <p className={s.warn} role="status">
+              <strong>This file is missing {missingCore.length} {missingCore.length === 1 ? 'column' : 'columns'}:</strong>{' '}
+              {missingCore.map(f => FIELD_LABELS[f]).join(', ')}. Rules that need {missingCore.length === 1 ? 'it are' : 'them are'} skipped,
+              and students without enough data show as <strong>Check file</strong>, not On track. Match the columns below if they are named differently.
+            </p>
+          )}
           {needsMapper && (
             <ColumnMapper headers={data.parsed.headers} mapping={data.mapping} onChange={m => setData(d => ({ ...d, mapping: m }))} />
           )}
         </section>
 
-        <section className={s.summary} aria-label="Summary">
+        <section className={s.summary} data-four={counts.unknown > 0 ? '' : undefined} aria-label="Summary">
           <div className={s.stat}>
             <span className={s.mono}>Reach out</span>
             <span className={s.statValue} style={{ color: 'var(--red)' }}><StatusIcon status="red" />{counts.red}</span>
@@ -143,6 +163,12 @@ export function TransferWatch() {
             <span className={s.mono}>Watch</span>
             <span className={s.statValue} style={{ color: 'var(--amber)' }}><StatusIcon status="yellow" />{counts.yellow}</span>
           </div>
+          {counts.unknown > 0 && (
+            <div className={s.stat}>
+              <span className={s.mono}>Check file</span>
+              <span className={s.statValue} style={{ color: 'var(--gray)' }}><StatusIcon status="unknown" />{counts.unknown}</span>
+            </div>
+          )}
           <div className={s.stat}>
             <span className={s.mono}>On track</span>
             <span className={s.statValue} style={{ color: 'var(--green)' }}><StatusIcon status="green" />{counts.green}</span>

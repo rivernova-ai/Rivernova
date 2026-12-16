@@ -2,7 +2,7 @@
   "asOfDate": "2026-12-16",
   "unitsTarget": 60,
   "unitsShortRedOver": 12,
-  "gpaFloorCSU": 2.0,
+  "gpaFloorCSU": 2,
   "gpaFloorUC": 2.4,
   "gpaWarnMargin": 0.3,
   "deadlineSoonDays": 14,
@@ -14,5 +14,23 @@
   },
   "noContactYellowDays": 45,
   "noContactRedDays": 75,
-  "geRequiredAreas": ["1A", "1B", "1C", "2", "3A", "3B", "4", "5", "6"]
+  "geRequiredAreas": [
+    "1A",
+    "1B",
+    "1C",
+    "2",
+    "3A",
+    "3B",
+    "4",
+    "5",
+    "6"
+  ],
+  "tagCampusKeywords": [
+    "davis",
+    "irvine",
+    "merced",
+    "riverside",
+    "santa barbara",
+    "santa cruz"
+  ]
 }
