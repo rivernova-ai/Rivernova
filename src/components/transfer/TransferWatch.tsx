@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { marketingFontVars } from '@/components/marketing/fonts';
 import { parseCsvText, parseFile, type ParsedFile } from '@/lib/transfer/parse';
 import { applyMapping, autoMap, CORE_FIELDS, FIELD_LABELS, type Mapping } from '@/lib/transfer/schema';
-import { AS_OF, evaluateAll, type Status } from '@/lib/transfer/engine';
+import { evaluateAll, type Status } from '@/lib/transfer/engine';
 import { downloadCsv, toCsv } from '@/lib/transfer/export';
 import { SAMPLE_CSV, SAMPLE_FILENAME } from '@/lib/transfer/sample';
 import { FileDrop } from './FileDrop';
@@ -25,7 +25,6 @@ function loadSample(): Loaded {
   return { source: { kind: 'sample', name: SAMPLE_FILENAME }, parsed, mapping: autoMap(parsed.headers) };
 }
 
-const AS_OF_LABEL = AS_OF.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
 export function TransferWatch() {
   // Opens on the counselor list with the bundled sample. Nothing persists: a refresh clears everything.
@@ -107,7 +106,7 @@ export function TransferWatch() {
       <main className={s.wrap}>
         <section className={s.hero}>
           <div>
-            <p className={s.eyebrow}><span className={s.dot} aria-hidden="true" />Transfer Center · as of {AS_OF_LABEL}</p>
+            <p className={s.eyebrow}><span className={s.dot} aria-hidden="true" />Transfer Center</p>
             <h1 className={s.h1}>Who to call this week.</h1>
             <p className={s.sub}>Transfer students who are behind on a deadline, a requirement, or a check-in.</p>
           </div>
