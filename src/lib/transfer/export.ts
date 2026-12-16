@@ -1,0 +1,41 @@
+import { STATUS_LABEL, type Evaluated } from './engine';
+
+export const EXPORT_COLUMNS = ['Status', 'Student', 'Major', 'Transfer target', 'Last check-in', 'Why', 'Contacted'] as const;
+
+const esc = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+
+export function isoDate(d: Date | null): string {
+  return d ? d.toISOString().slice(0, 10) : '';
+}
+
+/** Mirrors the screen: Status stays the flag; Contacted is yes/no. */
+export function toCsv(rows: Evaluated[], contacted: Set<number>): string {
+  const lines = [
+    EXPORT_COLUMNS.join(','),
+    ...rows.map(e =>
+      [
+        STATUS_LABEL[e.status],
+        e.row.name ?? '',
+        e.row.major ?? '',
+        e.row.target_campus ?? '',
+        isoDate(e.lastContact) || (e.row.last_contact ?? ''),
+        e.noData ? 'Not in this file' : e.reasons.length ? e.reasons.map(r => r.text).join('; ') : 'On track',
+        contacted.has(e.row._row) ? 'yes' : 'no',
+      ].map(v => esc(String(v))).join(','),
+    ),
+  ];
+  return lines.join('\r\n') + '\r\n';
+}
+
+/** Built in the browser as a Blob; the download never touches a server. */
+export function downloadCsv(csv: string, filename = 'transfer-watch.csv') {
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}

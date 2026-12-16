@@ -1,0 +1,15 @@
+// Bundled sample export. All students are fictional.
+export const SAMPLE_FILENAME = 'sample-transfer-export.csv';
+
+export const SAMPLE_CSV = `student_id,name,major,target_campus,target_type,target_adt,cum_gpa,cc_units_completed,units_in_progress,calgetc_areas_complete,major_prep_complete,courses_in_progress,courses_failed_withdrawn,applied_csu,applied_uc,tag_filed,last_contact
+S001,Maya Torres,Psychology,UC Davis,UC,,3.4,48,12,"1A;1B;1C;2;3A;4;5",N,"PSYC 1",,N,N,N,2026-10-02
+S002,Kevin Nguyen,Computer Science,SJSU,CSU,AS-T CS (hypothetical),2.9,52,9,"1A;1B;2;3A;4",N,"MATH 1B;CIS 22B","MATH 1B:W",Y,N,N,2026-09-18
+S003,Aisha Rahman,Business,CSU East Bay,CSU,AA-T Business Admin,3.1,58,6,"1A;1B;1C;2;3A;3B;4;5;6",Y,"ACCT 1B",,N,N,N,2026-10-20
+S004,Diego Alvarez,Biology,UC Santa Cruz,UC,,3.2,55,10,"1A;1B;2;3A;3B;4;5",N,"BIO 6A","CHEM 1B:F",N,Y,Y,2026-10-11
+S005,Priya Shah,Economics,UC Berkeley,UC,,3.7,0,12,"1A;1B;1C;2;3A;3B;4",N,"ECON 1;MATH 1A",,N,Y,N,2026-11-03
+S006,Marcus Lee,Kinesiology,SF State,CSU,AS-T Kinesiology,3.0,60,6,"1A;1B;1C;2;3A;3B;4;5;6",Y,"KIN 1",,N,N,N,2026-11-08
+S007,Sofia Morales,Sociology,CSU East Bay,CSU,AA-T Sociology,2.8,50,12,"1A;1B;2;3A;4",N,"SOC 1;ART 20 (not on ADT list)",,Y,N,N,2026-11-12
+S008,Ethan Park,Engineering,Cal Poly SLO,CSU,,3.6,60,6,"1A;1B;2;5",Y,"ENGR 1",,Y,N,N,2026-12-01
+S009,Lina Haddad,Nursing,SJSU,CSU,,3.5,62,6,"1A;1B;1C;2;3A;3B;4;5;6",Y,"BIO 3",,Y,N,N,2026-12-03
+S010,Omar Farouk,Political Science,UCLA,UC,,3.8,60,6,"1A;1B;1C;2;3A;3B;4;5;6",Y,"POLI 1",,N,Y,N,2026-11-30
+`;

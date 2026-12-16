@@ -32,6 +32,23 @@ const securityHeaders = [
   },
 ];
 
+// Transfer Watch reads student exports entirely in the browser. Same policy as the
+// rest of the site, but connect-src 'none' so the page cannot send data anywhere.
+// Next.js applies the LAST matching rule for a header key, so this rule must come
+// after the site-wide one and carry the full policy (it replaces, not merges).
+const transferWatchCsp = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'none'",
+  "frame-ancestors 'none'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'none'",
+].join("; ");
+
 const nextConfig: NextConfig = {
   experimental: {
     // Suppress middleware deprecation warning for now
@@ -43,6 +60,10 @@ const nextConfig: NextConfig = {
         // Apply to all routes
         source: "/(.*)",
         headers: securityHeaders,
+      },
+      {
+        source: "/transfer-watch",
+        headers: [{ key: "Content-Security-Policy", value: transferWatchCsp }],
       },
     ];
   },
