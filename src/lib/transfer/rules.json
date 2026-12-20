@@ -32,5 +32,8 @@
     "riverside",
     "santa barbara",
     "santa cruz"
-  ]
+  ],
+  "freshmanMaxUnits": 15,
+  "tspUnitWindow": 15,
+  "tspUrgentUnitsLeft": 5
 }

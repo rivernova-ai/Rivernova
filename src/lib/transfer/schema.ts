@@ -7,6 +7,8 @@ export const FIELDS = [
   'courses_in_progress', 'courses_failed_withdrawn', 'applied_csu', 'applied_uc', 'tag_filed', 'last_contact',
   // Optional: only used when an export includes them.
   'supplemental_submitted', 'finaid_complete',
+  // Freshman / CSU Transfer Success Pathway (TSP) cohort and outreach.
+  'email', 'first_time_freshman', 'tsp_signed_up', 'tsp_workshop',
 ] as const;
 
 export type Field = (typeof FIELDS)[number];
@@ -32,9 +34,22 @@ export const FIELD_LABELS: Record<Field, string> = {
   last_contact: 'Last counselor contact',
   supplemental_submitted: 'Supplemental submitted (Y/N)',
   finaid_complete: 'Financial aid file complete (Y/N)',
+  email: 'Student email',
+  first_time_freshman: 'First-time freshman (Y/N)',
+  tsp_signed_up: 'Signed up for CSU TSP (Y/N)',
+  tsp_workshop: 'Attended TSP workshop (Y/N)',
 };
 
 /** Columns the core rules depend on. A file missing these gets a warning. */
+export const CORE_FIELDS_FRESHMAN: Field[] = ['name', 'cc_units_completed', 'tsp_signed_up', 'last_contact'];
+
+/** A file with TSP or freshman columns is a freshman export: warn on those columns, not transfer ones. */
+export function coreFieldsFor(m: Partial<Record<Field, number>>): Field[] {
+  const freshmanFile = m.tsp_signed_up !== undefined || m.first_time_freshman !== undefined;
+  const transferFile = m.calgetc_areas_complete !== undefined || m.cum_gpa !== undefined;
+  return freshmanFile && !transferFile ? CORE_FIELDS_FRESHMAN : CORE_FIELDS;
+}
+
 export const CORE_FIELDS: Field[] = [
   'name', 'target_campus', 'cum_gpa', 'cc_units_completed', 'calgetc_areas_complete',
   'courses_failed_withdrawn', 'last_contact',
@@ -61,6 +76,10 @@ const ALIASES: Record<Field, string[]> = {
   last_contact: ['lastcontact', 'lastcheckin', 'lastcounselorcontact', 'lastappointment', 'lastvisit'],
   supplemental_submitted: ['supplementalsubmitted', 'supplemental', 'supplementaldone', 'supplementalcomplete'],
   finaid_complete: ['finaidcomplete', 'financialaidcomplete', 'finaid', 'financialaid', 'aidcomplete', 'fafsacomplete'],
+  email: ['email', 'studentemail', 'emailaddress', 'collegeemail'],
+  first_time_freshman: ['firsttimefreshman', 'ftf', 'freshman', 'firsttimestudent'],
+  tsp_signed_up: ['tspsignedup', 'tsp', 'tspsignup', 'transfersuccesspathway', 'csutsp'],
+  tsp_workshop: ['tspworkshop', 'tspworkshopattended', 'workshop'],
 };
 
 export const normalizeHeader = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, '');

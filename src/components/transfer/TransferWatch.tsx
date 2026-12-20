@@ -3,8 +3,8 @@
 import { useMemo, useState } from 'react';
 import { marketingFontVars } from '@/components/marketing/fonts';
 import { parseCsvText, parseFile, type ParsedFile } from '@/lib/transfer/parse';
-import { applyMapping, autoMap, CORE_FIELDS, FIELD_LABELS, type Mapping } from '@/lib/transfer/schema';
-import { evaluateAll, type Status } from '@/lib/transfer/engine';
+import { applyMapping, autoMap, coreFieldsFor, FIELD_LABELS, type Mapping } from '@/lib/transfer/schema';
+import { evaluateAll, type Cohort, type Status } from '@/lib/transfer/engine';
 import { downloadCsv, toCsv } from '@/lib/transfer/export';
 import { SAMPLE_CSV, SAMPLE_FILENAME } from '@/lib/transfer/sample';
 import { FileDrop } from './FileDrop';
@@ -32,10 +32,19 @@ export function TransferWatch() {
   const [contacted, setContacted] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [view, setView] = useState<'all' | Cohort>('all');
 
-  const results = useMemo(
+  const all = useMemo(
     () => evaluateAll(applyMapping(data.parsed.rows, data.mapping)),
     [data.parsed.rows, data.mapping],
+  );
+  const freshmenCount = all.filter(r => r.cohort === 'freshman').length;
+  const transferCount = all.length - freshmenCount;
+  // Only offer the filter when the file has both cohorts; otherwise show everyone.
+  const showFilter = freshmenCount > 0 && transferCount > 0;
+  const results = useMemo(
+    () => (showFilter && view !== 'all' ? all.filter(r => r.cohort === view) : all),
+    [all, showFilter, view],
   );
 
   const counts = useMemo(() => {
@@ -45,7 +54,7 @@ export function TransferWatch() {
   }, [results]);
 
   // Core columns this file lacks. Rules that need them are skipped, and we say so.
-  const missingCore = CORE_FIELDS.filter(f => data.mapping[f] === undefined);
+  const missingCore = coreFieldsFor(data.mapping).filter(f => data.mapping[f] === undefined);
   const needsMapper = data.source.kind === 'file' && missingCore.length > 0;
   const currentName = data.source.kind === 'sample' ? 'the sample file' : data.source.name;
 
@@ -66,6 +75,7 @@ export function TransferWatch() {
       }
       setData({ source: { kind: 'file', name: file.name }, parsed, mapping });
       setContacted(new Set());
+      setView('all');
     } catch (e) {
       const why = e instanceof Error ? e.message : 'the file could not be read.';
       setError(`Didn\u2019t load ${file.name}: ${why} Still showing ${currentName}.`);
@@ -128,7 +138,7 @@ export function TransferWatch() {
               <button
                 type="button"
                 className={`${s.btn} ${data.source.kind === 'sample' ? s.btnQuiet : s.btnPrimary}`}
-                onClick={() => { if (!confirmReplace()) return; setData(loadSample()); setContacted(new Set()); setError(null); }}
+                onClick={() => { if (!confirmReplace()) return; setData(loadSample()); setContacted(new Set()); setError(null); setView('all'); }}
               >
                 Load sample
               </button>
@@ -178,7 +188,20 @@ export function TransferWatch() {
         </section>
 
         <div className={s.toolbar}>
-          <h2 className={s.listTitle}>Sorted by who needs you first</h2>
+          <div className={s.toolbarLeft}>
+            <h2 className={s.listTitle}>Sorted by who needs you first</h2>
+            {showFilter && (
+              <div className={s.seg} role="group" aria-label="Which students">
+                {([
+                  ['all', `All ${all.length}`],
+                  ['freshman', `CSU TSP freshmen ${freshmenCount}`],
+                  ['transfer', `Transfer ${transferCount}`],
+                ] as const).map(([v, label]) => (
+                  <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>{label}</button>
+                ))}
+              </div>
+            )}
+          </div>
           <button
             type="button"
             className={`${s.btn} ${s.btnQuiet} ${s.btnSmall}`}

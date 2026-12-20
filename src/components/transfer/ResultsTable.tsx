@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { STATUS_LABEL, type Evaluated, type Status } from '@/lib/transfer/engine';
-import { nudgeFor } from '@/lib/transfer/nudge';
+import { mailtoFor, nudgeFor } from '@/lib/transfer/nudge';
 import s from './watch.module.css';
 
 const STATUS_CLASS: Record<Status, string> = { red: s.sRed, yellow: s.sYellow, unknown: s.sGray, green: s.sGreen };
@@ -145,7 +145,8 @@ export function ResultsTable({
                       </svg>
                       <span>
                         <span className={s.name}>{e.row.name || 'Unnamed student'}</span>
-                        {e.row.student_id && <span className={s.id}>{e.row.student_id}</span>}
+                        {e.row.student_id && <span className={s.id}>{e.row.student_id}{e.cohort === 'freshman' ? ' · TSP cohort' : ''}</span>}
+                        {!e.row.student_id && e.cohort === 'freshman' && <span className={s.id}>TSP cohort</span>}
                       </span>
                     </button>
                   </td>
@@ -218,9 +219,16 @@ export function ResultsTable({
                             >
                               {isContacted ? 'Undo contacted' : 'Mark contacted'}
                             </button>
+                            {e.row.email ? (
+                              <a className={`${s.btn} ${s.btnQuiet} ${s.btnSmall}`} href={mailtoFor(e)}>
+                                Open email draft
+                              </a>
+                            ) : (
+                              <span className={s.fine} style={{ margin: 0 }}>No email in this file</span>
+                            )}
                             {copied === id && <span className={s.copied} role="status">Copied</span>}
                           </div>
-                          <p className={s.fine}>A draft for the counselor. Nothing is sent from this page.</p>
+                          <p className={s.fine}>A draft for the counselor. Nothing is sent from this page; the email opens in your own mail app.</p>
                         </div>
                       </div>
                     </td>

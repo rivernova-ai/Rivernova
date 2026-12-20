@@ -17,7 +17,10 @@ export interface Reason {
   rank: number;
 }
 
-const RANK = { deadline: 0, wf: 1, units: 2, gpa: 3, ge: 4, contact: 5, aid: 6, prep: 7, adt: 8 } as const;
+const RANK = { tsp: 0, deadline: 0, wf: 1, units: 2, gpa: 3, ge: 4, contact: 5, aid: 6, prep: 7, adt: 8 } as const;
+
+/** freshman = first-semester / 0–15-unit student (CSU TSP cohort); transfer = everyone else. */
+export type Cohort = 'freshman' | 'transfer';
 
 export interface Evaluated {
   row: StudentRow;
@@ -30,6 +33,7 @@ export interface Evaluated {
   lastContact: Date | null;
   daysSinceContact: number | null;
   targetType: 'UC' | 'CSU' | null;
+  cohort: Cohort;
 }
 
 export const STATUS_LABEL: Record<Status, string> = {
@@ -131,6 +135,19 @@ export function evaluate(row: StudentRow): Evaluated {
   const asOfYear = AS_OF.getUTCFullYear();
   const push = (r: Reason) => reasons.push(r);
 
+  // Cohort: the file says first-time freshman, or (no such column) the student has few units and
+  // has not applied to transfer yet. Freshmen skip transfer-only rules (60 units, Cal-GETC, app deadlines).
+  const unitsDone = num(row.cc_units_completed);
+  const inProg = num(row.units_in_progress);
+  const totalUnits = unitsDone === null && inProg === null ? null : (unitsDone ?? 0) + (inProg ?? 0);
+  const ftf = yn(row.first_time_freshman);
+  const appliedAny = yn(row.applied_csu) === true || yn(row.applied_uc) === true;
+  const cohort: Cohort =
+    ftf === true || (ftf === null && totalUnits !== null && totalUnits <= RULES.freshmanMaxUnits && !appliedAny)
+      ? 'freshman'
+      : 'transfer';
+  const transfer = cohort === 'transfer';
+
   // W / F courses (also feeds rule 1)
   const wf = list(row.courses_failed_withdrawn)
     .map(item => {
@@ -139,8 +156,8 @@ export function evaluate(row: StudentRow): Evaluated {
     })
     .filter(x => x.course && (x.grade === 'W' || x.grade === 'F'));
 
-  // 1. Cal-GETC gap
-  if (has(row.calgetc_areas_complete)) {
+  // 1. Cal-GETC gap (transfer students only; not expected yet for freshmen)
+  if (transfer && has(row.calgetc_areas_complete)) {
     ran++;
     const done = new Set(list(row.calgetc_areas_complete).map(a => a.toUpperCase()));
     const gaps = RULES.geRequiredAreas.filter(a => !done.has(a.toUpperCase()));
@@ -151,14 +168,13 @@ export function evaluate(row: StudentRow): Evaluated {
         ask: `You still need Cal-GETC ${gaps.length === 1 ? 'area' : 'areas'} ${joinAnd(gaps)}, and we want to make sure they fit your plan.`,
       });
     }
-  } else missing.push('Cal-GETC areas');
+  } else if (transfer) missing.push('Cal-GETC areas');
 
-  // 2. Units
-  const unitsDone = num(row.cc_units_completed);
-  const inProg = num(row.units_in_progress);
-  if (unitsDone !== null || inProg !== null) {
+  // 2. Units (transfer students only; freshmen are measured against the TSP window instead)
+  if (!transfer) { if (totalUnits !== null) ran++; else missing.push('units'); }
+  else if (totalUnits !== null) {
     ran++;
-    const total = (unitsDone ?? 0) + (inProg ?? 0);
+    const total = totalUnits;
     const short = RULES.unitsTarget - total;
     if (short > 0) {
       push({
@@ -171,8 +187,8 @@ export function evaluate(row: StudentRow): Evaluated {
 
   // 3. GPA
   const gpa = num(row.cum_gpa);
-  if (gpa === null) missing.push('GPA');
-  else if (!targetType) missing.push('UC or CSU target');
+  if (gpa === null) { if (transfer) missing.push('GPA'); }
+  else if (!targetType) { if (transfer) missing.push('UC or CSU target'); }
   else {
     ran++;
     const floor = targetType === 'UC' ? RULES.gpaFloorUC : RULES.gpaFloorCSU;
@@ -204,7 +220,7 @@ export function evaluate(row: StudentRow): Evaluated {
   // 5. Deadlines — only when the matching applied/filed field is N
   const soon = RULES.deadlineSoonDays;
   const until = (iso: string) => daysBetween(AS_OF, parseDate(iso, asOfYear)!);
-  if (targetType === 'UC') {
+  if (transfer && targetType === 'UC') {
     const appliedUc = yn(row.applied_uc);
     if (appliedUc !== null) {
       ran++;
@@ -224,7 +240,7 @@ export function evaluate(row: StudentRow): Evaluated {
         else if (d <= soon) push({ severity: 'yellow', rank: RANK.deadline, text: `TAG due in ${plural(d, 'day')}, not filed`, ask: `Your TAG is due in ${plural(d, 'day')}.` });
       }
     }
-  } else if (targetType === 'CSU') {
+  } else if (transfer && targetType === 'CSU') {
     const appliedCsu = yn(row.applied_csu);
     if (appliedCsu !== null) {
       ran++;
@@ -248,6 +264,33 @@ export function evaluate(row: StudentRow): Evaluated {
         else push({ severity: 'yellow', rank: RANK.deadline, text: 'Supplemental application not submitted', ask: "We don't see your supplemental application yet." });
       } else {
         push({ severity: 'yellow', rank: RANK.deadline, text: 'Supplemental application not submitted', ask: "We don't see your supplemental application yet." });
+      }
+    }
+  }
+
+  // 5c. CSU Transfer Success Pathway (freshmen only). Thresholds are placeholders in rules.json.
+  if (!transfer) {
+    const tsp = yn(row.tsp_signed_up);
+    if (tsp === null) missing.push('TSP signup');
+    else {
+      ran++;
+      if (tsp === false) {
+        const left = totalUnits === null ? null : RULES.tspUnitWindow - totalUnits;
+        const urgent = left !== null && left <= RULES.tspUrgentUnitsLeft;
+        push({
+          severity: urgent ? 'red' : 'yellow', rank: RANK.tsp,
+          text: urgent
+            ? `Not signed up for CSU TSP, ${fmt1(totalUnits!)} of ${RULES.tspUnitWindow} units used`
+            : 'Not signed up for CSU TSP',
+          ask: 'You can sign up for the CSU Transfer Success Pathway, which can lock in your path to a CSU early. We want to help you sign up before your first 15 units.',
+        });
+      }
+    }
+    const workshop = yn(row.tsp_workshop);
+    if (workshop !== null) {
+      ran++;
+      if (workshop === false && tsp !== true) {
+        push({ severity: 'yellow', rank: RANK.tsp, text: 'Has not attended a TSP workshop', ask: 'We have a short CSU Transfer Success Pathway workshop coming up and want to save you a seat.' });
       }
     }
   }
@@ -298,7 +341,7 @@ export function evaluate(row: StudentRow): Evaluated {
     ? 'red'
     : reasons.length ? 'yellow' : missing.length ? 'unknown' : 'green';
 
-  return { row, status, reasons, missing, noData: ran === 0, lastContact, daysSinceContact, targetType };
+  return { row, status, reasons, missing, noData: ran === 0, lastContact, daysSinceContact, targetType, cohort };
 }
 
 export function evaluateAll(rows: StudentRow[]): Evaluated[] {
