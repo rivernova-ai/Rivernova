@@ -1,46 +1,56 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { forwardRef, useImperativeHandle, useRef, useState } from 'react';
 import s from './watch.module.css';
 
-/** Drop zone + file picker. The file is read in the browser by the parent; nothing is uploaded. */
-export function FileDrop({ onFile }: { onFile: (file: File) => void }) {
-  const input = useRef<HTMLInputElement>(null);
-  const [over, setOver] = useState(false);
-
-  return (
-    <div
-      className={s.drop}
-      data-over={over ? '' : undefined}
-      role="button"
-      tabIndex={0}
-      aria-label="Choose a CSV or XLSX student export"
-      onClick={() => input.current?.click()}
-      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.current?.click(); } }}
-      onDragOver={e => { e.preventDefault(); setOver(true); }}
-      onDragLeave={() => setOver(false)}
-      onDrop={e => {
-        e.preventDefault();
-        setOver(false);
-        const f = e.dataTransfer.files?.[0];
-        if (f) onFile(f);
-      }}
-    >
-      <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-        <path d="M10 13V3M6 7l4-4 4 4M3 13v3a1 1 0 001 1h12a1 1 0 001-1v-3" stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-      <span><strong>Drop a student export</strong> or click to choose · CSV or XLSX</span>
-      <input
-        ref={input}
-        type="file"
-        accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        hidden
-        onChange={e => {
-          const f = e.target.files?.[0];
-          if (f) onFile(f);
-          e.target.value = '';
-        }}
-      />
-    </div>
-  );
+export interface FileDropHandle {
+  /** Opens the system file picker. */
+  open: () => void;
 }
+
+/**
+ * Makes its whole area a drop target for a CSV/XLSX export and owns the hidden file input.
+ * The file is read in the browser by the parent; nothing is uploaded.
+ */
+export const FileDrop = forwardRef<FileDropHandle, { onFile: (file: File) => void; className?: string; children: React.ReactNode }>(
+  function FileDrop({ onFile, className, children }, ref) {
+    const input = useRef<HTMLInputElement>(null);
+    const [over, setOver] = useState(false);
+    const depth = useRef(0);
+
+    useImperativeHandle(ref, () => ({ open: () => input.current?.click() }), []);
+
+    const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes('Files');
+
+    return (
+      <div
+        className={className}
+        onDragEnter={e => { if (!hasFiles(e)) return; e.preventDefault(); depth.current += 1; setOver(true); }}
+        onDragOver={e => { if (hasFiles(e)) e.preventDefault(); }}
+        onDragLeave={() => { depth.current = Math.max(0, depth.current - 1); if (depth.current === 0) setOver(false); }}
+        onDrop={e => {
+          e.preventDefault();
+          depth.current = 0;
+          setOver(false);
+          const f = e.dataTransfer.files?.[0];
+          if (f) onFile(f);
+        }}
+      >
+        {children}
+        {over && <div className={s.dropOverlay}>Drop to load this export · it stays in your browser</div>}
+        <input
+          ref={input}
+          type="file"
+          accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          hidden
+          aria-label="Choose a CSV or XLSX student export"
+          onChange={e => {
+            const f = e.target.files?.[0];
+            if (f) onFile(f);
+            e.target.value = '';
+          }}
+        />
+      </div>
+    );
+  },
+);
