@@ -2,16 +2,13 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { AuthModal } from '@/components/auth/AuthModal';
 import { ArrowRight } from 'lucide-react';
-import { useAuth } from '@/lib/auth';
 
 export const DEMO_HREF = `mailto:rivernova.ai@gmail.com?subject=${encodeURIComponent('Rivernova institutional pilot')}`;
 
 const NAV_LINKS = [
-  { label: 'How It Works', href: '/#how-it-works' },
-  { label: 'For Institutions', href: '/#institutions' },
-  { label: 'Pricing', href: '/pricing' },
+  { label: 'How it works', href: '/#how-it-works' },
+  { label: 'Privacy & IT', href: '/#privacy-it' },
 ];
 
 // Display is set per button (inline-flex / hidden) so breakpoint classes never fight a base display.
@@ -21,8 +18,6 @@ const btnBase =
 export const Navbar = () => {
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [authModalOpen, setAuthModalOpen] = useState(false);
-  const { user } = useAuth();
 
   useEffect(() => {
     const handleScroll = () => setScrolled(window.scrollY > 8);
@@ -39,10 +34,6 @@ export const Navbar = () => {
   }, [menuOpen]);
 
   const solid = scrolled || menuOpen;
-  const openStudent = () => {
-    setMenuOpen(false);
-    setAuthModalOpen(true);
-  };
 
   return (
     <>
@@ -77,25 +68,11 @@ export const Navbar = () => {
           </div>
 
           <div className="flex items-center gap-2 justify-self-end">
-            {user ? (
-              <Link href="/dashboard" className={`${btnBase} hidden md:inline-flex text-[#1C0A0C] bg-transparent hover:bg-[#1C0A0C]/[0.06]`}>
-                Student Portal
-              </Link>
-            ) : (
-              <button
-                type="button"
-                onClick={openStudent}
-                className={`${btnBase} hidden md:inline-flex text-[#1C0A0C] bg-transparent hover:bg-[#1C0A0C]/[0.06]`}
-                style={{ boxShadow: 'inset 0 0 0 1px rgba(28,10,12,0.16)' }}
-              >
-                Student Portal <span className="text-[#1C0A0C]/55">(Free)</span>
-              </button>
-            )}
-            <a href={DEMO_HREF} className={`${btnBase} inline-flex group bg-[#8C2D35] text-[#F5EDE5] hover:bg-[#6E222A]`}>
-              <span className="hidden sm:inline">Book Institutional Pilot</span>
-              <span className="sm:hidden">Book Pilot</span>
+            <Link href="/transfer-watch" className={`${btnBase} inline-flex group bg-[#8C2D35] text-[#F5EDE5] hover:bg-[#6E222A]`}>
+              <span className="hidden sm:inline">Open Transfer Watch</span>
+              <span className="sm:hidden">Try it</span>
               <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" strokeWidth={1.75} />
-            </a>
+            </Link>
             <button
               type="button"
               aria-label={menuOpen ? 'Close menu' : 'Open menu'}
@@ -137,29 +114,11 @@ export const Navbar = () => {
                   {link.label}
                 </Link>
               ))}
-              {user ? (
-                <Link
-                  href="/dashboard"
-                  onClick={() => setMenuOpen(false)}
-                  className="py-3 text-[17px] font-medium text-[#1C0A0C] border-b border-[#1C0A0C]/10"
-                >
-                  Student Portal
-                </Link>
-              ) : (
-                <button
-                  type="button"
-                  onClick={openStudent}
-                  className="py-3 text-left text-[17px] font-medium text-[#1C0A0C] border-b border-[#1C0A0C]/10"
-                >
-                  Student Portal <span className="text-[#1C0A0C]/55">(Free)</span>
-                </button>
-              )}
             </div>
           </div>
         </div>
       </nav>
 
-      <AuthModal open={authModalOpen} onOpenChange={setAuthModalOpen} />
     </>
   );
 };

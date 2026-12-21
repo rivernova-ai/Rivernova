@@ -1,282 +1,209 @@
-'use client';
-
-import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import Image from 'next/image';
+import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import { Navbar, DEMO_HREF } from '@/components/layout/Navbar';
 import { CookieConsent } from '@/components/layout/CookieConsent';
-import { AuthModal } from '@/components/auth/AuthModal';
 import { RevealHeading } from '@/components/marketing/RevealHeading';
+import { Reveal } from '@/components/marketing/Reveal';
 import { SiteFooter } from '@/components/marketing/SiteFooter';
-import { Faq, FAQS } from '@/components/marketing/Faq';
-import { InstitutionDashboard } from '@/components/marketing/InstitutionDashboard';
-import { ArrowRight } from 'lucide-react';
+import { Faq } from '@/components/marketing/Faq';
 import s from '@/components/marketing/marketing.module.css';
+import l from '@/components/marketing/landing.module.css';
 
+const SIGNALS = ['Deadlines', 'Requirements', 'Setbacks', 'Silence', 'Pathways'];
 
-const MOCK_SCHOOLS = [
-  { name: 'University of Toronto', tuition: '$28K / yr', tier: 'Target', match: 94 },
-  { name: 'University of Melbourne', tuition: '$32K / yr', tier: 'Reach', match: 87 },
-  { name: 'RMIT University', tuition: '$18K / yr', tier: 'Likely', match: 79 },
+const STEPS = [
+  { title: 'Export', tag: 'CSV · XLSX', desc: 'Pull the student list you already have. One row per student, any column names.' },
+  { title: 'Flag', tag: 'Fixed rules', desc: 'Drop the file in. Every student is checked against your deadlines and requirements.' },
+  { title: 'Call', tag: 'Reach out first', desc: 'Work the list from the top. Each student comes with the reason and a drafted note.' },
 ];
 
-const PROBLEMS = [
-  {
-    title: 'Impacted major bottlenecks',
-    desc: 'Record application surges force advisors to manually reject qualified students instead of routing them into open, high-ROI majors.',
-  },
-  {
-    title: 'Stuck in spreadsheets',
-    desc: 'Connecting any new tool to Slate or PeopleSoft takes months of IT work, so advisors copy student data between spreadsheets by hand.',
-  },
-  {
-    title: 'Blind upstream demand',
-    desc: 'Legacy CRMs like Slate only see students after they apply, giving zero visibility into feeder-school transfer intent or melt risk.',
-  },
+const GUARANTEES = [
+  { title: 'No upload', desc: 'The export is opened by the browser on your computer. Rivernova never receives it.' },
+  { title: 'Locked network', desc: 'The page’s security policy blocks every outbound connection once it has loaded.' },
+  { title: 'Nothing stored', desc: 'Close the tab and the list is gone. No accounts, no database, no cache of student rows.' },
+  { title: 'No integration', desc: 'No SSO, no API keys, no access to your student information system.' },
 ];
 
-const MODULES = [
+const QUESTIONS = [
   {
-    title: 'Impaction & Alternate-Major Router',
-    desc: 'Recaptures rejected applicants from impacted programs into eligible, high-ROI degree pathways automatically.',
+    q: 'Does student data get uploaded anywhere?',
+    a: 'No. Your browser opens the file and reads it on your computer. The page is locked so it cannot make network requests, and nothing is kept when you close the tab.',
   },
   {
-    title: 'Upstream Feeder & Melt Intelligence',
-    desc: "Real-time student demand and enrollment signals powered by Rivernova's free student network.",
+    q: 'What file do we need?',
+    a: 'Any CSV or Excel export with one row per student. Common column names are matched automatically and you can map the rest. Missing columns are listed, never guessed.',
   },
   {
-    title: 'Zero-Friction Legacy Overlay',
-    desc: 'Exports clean CSV/JSON directly into Technolutions Slate and Oracle PeopleSoft without integration delays.',
-  },
-];
-
-const DEPLOYMENT = [
-  {
-    title: 'Zero-PII sandbox pilot',
-    when: 'Week 1',
-    desc: 'Run anonymized cohorts or opt-in student links, with zero IT or FERPA blockers.',
+    q: 'Does IT need to install or connect anything?',
+    a: 'No. Transfer Watch is a web page. There is no SSO, no API, and no connection to PeopleSoft, Banner, or any student system.',
   },
   {
-    title: 'Advisor co-pilot live',
-    when: 'Weeks 2–6',
-    desc: 'Advisors cut transcript audit and major-routing time by 70%+ alongside existing systems.',
-  },
-  {
-    title: 'Campus-wide rollout',
-    when: 'Week 8+',
-    desc: 'Full SSO integration, automated missing-doc workflows, and feeder-school yield reporting.',
+    q: 'What happens in the 60-minute session?',
+    a: 'We open Transfer Watch together with sample data, check the rules against your transfer calendar, and agree on what a pilot at your college should flag.',
   },
 ];
-
-
-// Becomes true the first time the element scrolls into view.
-function useInView<T extends HTMLElement>() {
-  const ref = useRef<T>(null);
-  const [inView, setInView] = useState(false);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const io = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setInView(true);
-          io.disconnect();
-        }
-      },
-      { rootMargin: '0px 0px -15% 0px' },
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
-
-  return [ref, inView] as const;
-}
-
-function StudentMock({ play }: { play: boolean }) {
-  return (
-    <div className={`${s.mock} ${play ? s.inView : ''}`}>
-      <div className={s.mockBar}>
-        <span className={s.tag}>Your matches</span>
-        <span className={`${s.tag} ${s.mockAccent}`}>$0.00 commission</span>
-      </div>
-      <p className={s.mockTitle}>12 schools found</p>
-      {MOCK_SCHOOLS.map((school, i) => (
-        <div key={school.name} className={s.mockRow}>
-          <span className={s.mockName}>{school.name}</span>
-          <span className={s.mockScore}>{school.match}</span>
-          <span className={s.mockMeta}>
-            {school.tier} · {school.tuition}
-          </span>
-          <span className={s.mockMeta} style={{ textAlign: 'right' }}>match</span>
-          <span className={s.meter}>
-            <span style={{ '--w': school.match / 100, '--i': i } as React.CSSProperties} />
-          </span>
-        </div>
-      ))}
-      <div className={s.mockStats}>
-        {[
-          { label: 'Avg match', value: '87%' },
-          { label: 'Avg tuition', value: '$26K' },
-          { label: 'Scholarships', value: '9' },
-        ].map(stat => (
-          <div key={stat.label}>
-            <span className={s.tag}>{stat.label}</span>
-            <span className={s.mockStatValue}>{stat.value}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-const TABS = [
-  { id: 'institution', label: 'Institution Dashboard' },
-  { id: 'student', label: 'Student View ($0)' },
-] as const;
-
-function ProductPreview() {
-  const [tab, setTab] = useState<(typeof TABS)[number]['id']>('institution');
-  const [ref, inView] = useInView<HTMLDivElement>();
-
-  return (
-    <div ref={ref}>
-      <div className={s.tabsWrap}>
-        <div className={s.tabs} role="tablist" aria-label="Product preview">
-          {TABS.map(t => (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              id={`tab-${t.id}`}
-              aria-selected={tab === t.id}
-              aria-controls={`panel-${t.id}`}
-              onClick={() => setTab(t.id)}
-              className={`${s.tab} ${tab === t.id ? s.tabActive : ''}`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className={s.stage}>
-        <div
-          id="panel-institution"
-          role="tabpanel"
-          aria-labelledby="tab-institution"
-          inert={tab !== 'institution'}
-          className={`${s.view} ${tab !== 'institution' ? s.viewHidden : ''}`}
-        >
-          <InstitutionDashboard play={inView && tab === 'institution'} />
-        </div>
-        <div
-          id="panel-student"
-          role="tabpanel"
-          aria-labelledby="tab-student"
-          inert={tab !== 'student'}
-          className={`${s.view} ${s.studentView} ${tab !== 'student' ? s.viewHidden : ''}`}
-        >
-          <StudentMock play={inView && tab === 'student'} />
-        </div>
-      </div>
-    </div>
-  );
-}
 
 export default function Home() {
-  const [authModalOpen, setAuthModalOpen] = useState(false);
-
   return (
     <main className={s.page}>
       <Navbar />
 
       {/* ── HERO ── */}
-      <section className={`${s.wrap} ${s.hero}`}>
-        <RevealHeading
-          as="h1"
-          className={`${s.h1} ${s.heroWide}`}
-          segments={[{ text: 'The infrastructure connecting' }, { text: 'students and institutions.', className: s.fade }]}
-        />
+      <section className={l.hero}>
+        <div aria-hidden className={l.heroGlow} />
+        <div aria-hidden className={l.heroGrid} />
+        <div className={`${s.wrap} ${l.heroInner}`}>
+          <RevealHeading
+            as="h1"
+            className={`${s.h1} ${l.heroTitle}`}
+            segments={[{ text: 'Turn scattered student exports' }, { text: 'into solid executions.', className: s.fade }]}
+          />
 
-        <div className={s.heroActions}>
-          <a href={DEMO_HREF} className={`${s.btn} ${s.btnPrimary} ${s.btnLarge}`}>
-            Talk to us
-            <ArrowRight className={s.arrow} size={18} strokeWidth={1.75} />
-          </a>
-          <button type="button" onClick={() => setAuthModalOpen(true)} className={`${s.btn} ${s.btnQuiet} ${s.btnLarge}`}>
-            For Students: Get Started
-          </button>
+          <Reveal delay={250}>
+            <p className={l.heroLede}>Rivernova makes institutional workflows easier.</p>
+          </Reveal>
+
+          <Reveal delay={350} className={l.heroActions}>
+            <Link href="/transfer-watch" className={`${s.btn} ${s.btnPrimary} ${s.btnLarge}`}>
+              Open Transfer Watch
+              <ArrowRight className={s.arrow} size={18} strokeWidth={1.75} />
+            </Link>
+            <a href={DEMO_HREF} className={`${s.btn} ${s.btnQuiet} ${s.btnLarge}`}>
+              Book a 60-min session
+            </a>
+          </Reveal>
+
+          <Reveal delay={420}>
+            <p className={l.heroNote}>Sample data built in · Runs in your browser · Nothing to install</p>
+          </Reveal>
         </div>
+
+        <Reveal delay={500} className={`${s.wrap} ${l.shotWrap}`}>
+          <Link href="/transfer-watch" className={l.shot} aria-label="Open Transfer Watch">
+            <Image
+              src="/transfer-watch-preview.png"
+              alt="Transfer Watch with sample data: students flagged Reach out, Watch, or On track, with one student's reasons and a drafted message open."
+              width={2544}
+              height={1784}
+              sizes="(max-width: 1180px) 100vw, 1120px"
+              priority
+            />
+          </Link>
+          <div className={l.shotCaption}>
+            <Link href="/transfer-watch" className={l.inlineLink}>
+              Try it yourself <ArrowUpRight size={14} strokeWidth={1.75} />
+            </Link>
+          </div>
+        </Reveal>
       </section>
 
-      {/* ── PRODUCT PREVIEW ── */}
-      <section className={`${s.wrap} ${s.preview}`}>
-        <ProductPreview />
-      </section>
-
-      {/* ── THE PROBLEM ── */}
-      <section className={`${s.wrap} ${s.sec}`}>
-        <div className={s.secHead}>
-          <span className={`${s.tag} ${s.sectionTag}`}>The institutional problem</span>
-          <RevealHeading className={s.h2} segments={[{ text: 'Your advisors are buried' }, { text: 'in manual work.', className: s.fade }]} />
+      {/* ── SIGNALS (ruled index) ── */}
+      <section className={`${s.wrap} ${l.sec}`}>
+        <div className={l.secHead}>
+          <span className={s.tag}>What it reads</span>
+          <RevealHeading className={`${s.h2} ${l.h2Wide}`} segments={[{ text: 'Five signals.' }, { text: 'One call list.', className: s.fade }]} />
         </div>
-        <div className={s.cols3}>
-          {PROBLEMS.map((item, i) => (
-            <div key={item.title} className={s.col}>
-              <span className={s.stepNum}>{String(i + 1).padStart(2, '0')}</span>
-              <h3 className={s.colTitle}>{item.title}</h3>
-              <p className={s.colText}>{item.desc}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* ── CORE MODULES ── */}
-      <section id="institutions" className={`${s.wrap} ${s.sec}`} style={{ scrollMarginTop: 80 }}>
-        <div className={s.secHead}>
-          <span className={`${s.tag} ${s.sectionTag}`}>Core infrastructure</span>
-          <RevealHeading className={s.h2} segments={[{ text: 'One overlay.' }, { text: 'Three modules.', className: s.fade }]} />
-        </div>
-        <div className={s.modules}>
-          {MODULES.map((m, i) => (
-            <div key={m.title} className={s.moduleCard}>
-              <span className={s.stepNum}>{String(i + 1).padStart(2, '0')}</span>
-              <h3 className={s.colTitle}>{m.title}</h3>
-              <p className={s.colText}>{m.desc}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* ── DEPLOYMENT ── */}
-      <section id="how-it-works" className={`${s.wrap} ${s.sec}`} style={{ scrollMarginTop: 80 }}>
-        <div className={s.secHead}>
-          <span className={`${s.tag} ${s.sectionTag}`}>How deployment works</span>
-          <RevealHeading className={s.h2} segments={[{ text: 'Live in weeks,' }, { text: 'not semesters.', className: s.fade }]} />
-        </div>
-        <ol className={s.cols3} style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-          {DEPLOYMENT.map((step, i) => (
-            <li key={step.title} className={s.col}>
-              <div className={s.stepHead}>
-                <span className={s.stepNum}>Step {String(i + 1).padStart(2, '0')}</span>
-                <span className={s.tag}>{step.when}</span>
-              </div>
-              <h3 className={s.colTitle}>{step.title}</h3>
-              <p className={s.colText}>{step.desc}</p>
-            </li>
+        <ol className={l.index}>
+          {SIGNALS.map((word, i) => (
+            <Reveal as="li" key={word} delay={i * 60} className={l.indexRow}>
+              <span className={l.indexWord}>{word}</span>
+              <span className={l.indexNum}>/0.{i + 1}</span>
+            </Reveal>
           ))}
         </ol>
       </section>
 
-      {/* ── FAQ ── */}
-      <section className={`${s.wrap} ${s.sec} ${s.lastSec}`}>
-        <div className={s.split}>
-          <RevealHeading className={s.h2} segments={[{ text: 'Questions.' }]} />
-          <Faq items={[FAQS.use, FAQS.data, FAQS.free]} />
+      {/* ── HOW IT WORKS ── */}
+      <section id="how-it-works" className={`${s.wrap} ${l.sec}`} style={{ scrollMarginTop: 80 }}>
+        <div className={l.secHead}>
+          <span className={s.tag}>How it works</span>
+          <RevealHeading className={`${s.h2} ${l.h2Wide}`} segments={[{ text: 'Three steps.' }]} />
+        </div>
+        <ol className={l.steps}>
+          {STEPS.map((step, i) => (
+            <Reveal as="li" key={step.title} delay={i * 90} className={l.step}>
+              <div className={l.stepTop}>
+                <span className={l.stepNum}>0{i + 1}</span>
+                <span className={l.stepTag}>{step.tag}</span>
+              </div>
+              <h3 className={l.stepTitle}>{step.title}</h3>
+              <p className={l.stepDesc}>{step.desc}</p>
+            </Reveal>
+          ))}
+        </ol>
+      </section>
+
+      {/* ── PRIVACY & IT (dark band) ── */}
+      <section id="privacy-it" className={l.dark} style={{ scrollMarginTop: 64 }}>
+        <div aria-hidden className={l.darkGlow} />
+        <div className={`${s.wrap} ${l.darkInner}`}>
+          <div className={l.darkHead}>
+            <span className={l.darkTag}>Privacy &amp; IT</span>
+            <RevealHeading
+              className={`${s.h2} ${l.h2Wide} ${l.darkTitle}`}
+              segments={[{ text: 'The data' }, { text: 'never leaves the room.', className: l.darkFade }]}
+            />
+            <Reveal>
+              <p className={l.darkBody}>
+                Transfer Watch is built so your IT team can say yes on the first read. The file is opened by the browser on
+                your counselor’s computer. There is no server to send it to.
+              </p>
+            </Reveal>
+          </div>
+
+          <Reveal delay={120} className={l.log}>
+            <div className={l.logHead}>
+              <span>transfer-watch</span>
+              <span>network</span>
+            </div>
+            <dl className={l.logBody}>
+              <div><dt>Content-Security-Policy</dt><dd>connect-src &apos;none&apos;</dd></div>
+              <div><dt>Requests after load</dt><dd>0</dd></div>
+              <div><dt>Student rows uploaded</dt><dd>0</dd></div>
+              <div><dt>Student data stored</dt><dd>none</dd></div>
+            </dl>
+            <p className={l.logFoot}>Load the page, turn off Wi-Fi. It keeps working.</p>
+          </Reveal>
+
+          <ul className={l.guarantees}>
+            {GUARANTEES.map((g, i) => (
+              <Reveal as="li" key={g.title} delay={i * 70} className={l.guarantee}>
+                <h3>{g.title}</h3>
+                <p>{g.desc}</p>
+              </Reveal>
+            ))}
+          </ul>
         </div>
       </section>
 
-      <SiteFooter />
+      {/* ── FAQ ── */}
+      <section className={`${s.wrap} ${l.sec}`}>
+        <div className={s.split}>
+          <RevealHeading className={s.h2} segments={[{ text: 'Before you' }, { text: 'ask IT.', className: s.fade }]} />
+          <Faq items={QUESTIONS} idPrefix="landing-faq" />
+        </div>
+      </section>
 
-      <AuthModal open={authModalOpen} onOpenChange={setAuthModalOpen} />
+      {/* ── CLOSING CTA ── */}
+      <section className={`${s.wrap} ${l.sec} ${l.lastSec}`}>
+        <Reveal className={l.cta}>
+          <div aria-hidden className={l.ctaGlow} />
+          <span className={l.ctaTag}>Pilot</span>
+          <h2 className={l.ctaTitle}>Run A Pilot?</h2>
+          <div className={l.ctaActions}>
+            <a href={DEMO_HREF} className={`${s.btn} ${s.btnLarge} ${l.ctaPrimary}`}>
+              Book a 60-min session
+              <ArrowRight className={s.arrow} size={18} strokeWidth={1.75} />
+            </a>
+            <Link href="/transfer-watch" className={`${s.btn} ${s.btnLarge} ${l.ctaGhost}`}>
+              Open Transfer Watch
+            </Link>
+          </div>
+        </Reveal>
+      </section>
+
+      <SiteFooter />
       <CookieConsent />
     </main>
   );

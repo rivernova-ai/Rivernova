@@ -14,9 +14,9 @@ export function SiteFooter() {
           </svg>
           Rivernova
         </span>
-        <span className={s.footTagline}>The infrastructure connecting students and institutions.</span>
+        <span className={s.footTagline}>Turn scattered student exports into solid executions.</span>
         <span className={s.grow} />
-        <Link href="/">Features</Link>
+        <Link href="/transfer-watch">Transfer Watch</Link>
         <Link href="/pricing">Pricing</Link>
         <Link href="/privacy">Privacy</Link>
         <Link href="/terms">Terms</Link>
