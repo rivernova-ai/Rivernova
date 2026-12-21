@@ -634,6 +634,19 @@
   margin-top: 2px;
 }
 
+/* Contacted rows step back so the remaining work stands out. */
+.row[data-contacted] > .status,
+.row[data-contacted] > .why,
+.row[data-contacted] > .when {
+  opacity: 0.45;
+}
+
+.row[data-contacted] .name::after {
+  content: ' · Contacted';
+  font-weight: 500;
+  color: var(--green);
+}
+
 .status {
   display: inline-flex;
   align-items: center;

@@ -317,7 +317,8 @@ export function evaluate(row: StudentRow): Evaluated {
   }
 
   // 7. Major prep
-  const prep = yn(row.major_prep_complete);
+  // Major prep is a transfer-stage check; first-semester freshmen haven't started it yet.
+  const prep = transfer ? yn(row.major_prep_complete) : null;
   if (prep !== null) {
     ran++;
     if (prep === false) push({ severity: 'yellow', rank: RANK.prep, text: 'Major prep incomplete', ask: 'You still have major prep courses to finish for your target school.' });

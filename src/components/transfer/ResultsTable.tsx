@@ -121,6 +121,7 @@ export function StudentList({
                 ref={el => { if (el) refs.current.set(id, el); else refs.current.delete(id); }}
                 type="button"
                 className={s.row}
+                data-contacted={contacted.has(id) ? '' : undefined}
                 aria-current={selectedId === id ? 'true' : undefined}
                 aria-label={`${e.row.name || 'Unnamed student'}, ${STATUS_LABEL[e.status]}`}
                 style={{ animationDelay: `${Math.min(i, 12) * 22}ms` }}
