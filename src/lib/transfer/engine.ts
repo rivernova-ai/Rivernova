@@ -17,6 +17,9 @@ export interface Reason {
   rank: number;
 }
 
+/** "MATH 1B:W", "MATH 1B (W)", "MATH 1B - W", "MATH 1B W" → course + grade. */
+const WF_PATTERN = /^(.*?\S)\s*(?:[:\-–]\s*|\(\s*|\s+)([WF])\s*\)?$/i;
+
 const RANK = { tsp: 0, deadline: 0, wf: 1, units: 2, gpa: 3, ge: 4, contact: 5, aid: 6, prep: 7, adt: 8 } as const;
 
 /** freshman = first-semester / 0–15-unit student (CSU TSP cohort); transfer = everyone else. */
@@ -86,7 +89,14 @@ export function parseDate(raw: string | undefined, asOfYear: number): Date | nul
 const DAY = 86_400_000;
 const daysBetween = (from: Date, to: Date) => Math.round((to.getTime() - from.getTime()) / DAY);
 
-export const AS_OF = parseDate(RULES.asOfDate, 2026)!;
+/** The fixed date the bundled sample was written against (keeps the demo's results stable). */
+export const SAMPLE_AS_OF = parseDate(RULES.asOfDate, 2026)!;
+
+/** Today's date at midnight UTC, for real exports. */
+export function todayUtc(): Date {
+  const n = new Date();
+  return new Date(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()));
+}
 
 // ── field helpers ────────────────────────────────────────────────────────────
 
@@ -127,12 +137,12 @@ function campusOffersTag(campus: string | undefined): boolean {
 
 // ── rules ────────────────────────────────────────────────────────────────────
 
-export function evaluate(row: StudentRow): Evaluated {
+export function evaluate(row: StudentRow, asOf: Date = todayUtc()): Evaluated {
   const reasons: Reason[] = [];
   const missing: string[] = [];
   let ran = 0;
   const targetType = inferTargetType(row);
-  const asOfYear = AS_OF.getUTCFullYear();
+  const asOfYear = asOf.getUTCFullYear();
   const push = (r: Reason) => reasons.push(r);
 
   // Cohort: the file says first-time freshman, or (no such column) the student has few units and
@@ -149,12 +159,13 @@ export function evaluate(row: StudentRow): Evaluated {
   const transfer = cohort === 'transfer';
 
   // W / F courses (also feeds rule 1)
-  const wf = list(row.courses_failed_withdrawn)
-    .map(item => {
-      const [course, grade] = item.split(':').map(x => x.trim());
-      return { course, grade: (grade ?? '').toUpperCase() };
-    })
-    .filter(x => x.course && (x.grade === 'W' || x.grade === 'F'));
+  const wf: { course: string; grade: 'W' | 'F' }[] = [];
+  const unreadWf: string[] = [];
+  for (const item of list(row.courses_failed_withdrawn)) {
+    const m = item.match(WF_PATTERN);
+    if (m) wf.push({ course: m[1].trim(), grade: m[2].toUpperCase() as 'W' | 'F' });
+    else unreadWf.push(item);
+  }
 
   // 1. Cal-GETC gap (transfer students only; not expected yet for freshmen)
   if (transfer && has(row.calgetc_areas_complete)) {
@@ -215,11 +226,19 @@ export function evaluate(row: StudentRow): Evaluated {
         ? { severity: 'red', rank: RANK.wf, text: `Withdrew from ${x.course}`, ask: `We saw a W in ${x.course} and want to check how it affects your transfer plan.` }
         : { severity: 'red', rank: RANK.wf, text: `Failed ${x.course}`, ask: `We saw ${x.course} didn't go as planned and want to help you adjust your transfer plan.` });
     }
+    // Never silently drop a W/F entry we can't read: surface it for a human to check.
+    for (const item of unreadWf) {
+      push({
+        severity: 'yellow', rank: RANK.wf,
+        text: `Couldn't read "${item}" in failed / withdrawn courses`,
+        ask: 'We want to double-check one of your courses with you.',
+      });
+    }
   }
 
   // 5. Deadlines — only when the matching applied/filed field is N
   const soon = RULES.deadlineSoonDays;
-  const until = (iso: string) => daysBetween(AS_OF, parseDate(iso, asOfYear)!);
+  const until = (iso: string) => daysBetween(asOf, parseDate(iso, asOfYear)!);
   if (transfer && targetType === 'UC') {
     const appliedUc = yn(row.applied_uc);
     if (appliedUc !== null) {
@@ -277,12 +296,17 @@ export function evaluate(row: StudentRow): Evaluated {
       if (tsp === false) {
         const left = totalUnits === null ? null : RULES.tspUnitWindow - totalUnits;
         const urgent = left !== null && left <= RULES.tspUrgentUnitsLeft;
+        const closed = left !== null && left <= 0;
         push({
           severity: urgent ? 'red' : 'yellow', rank: RANK.tsp,
-          text: urgent
-            ? `Not signed up for CSU TSP, ${fmt1(totalUnits!)} of ${RULES.tspUnitWindow} units used`
-            : 'Not signed up for CSU TSP',
-          ask: 'You can sign up for the CSU Transfer Success Pathway, which can lock in your path to a CSU early. We want to help you sign up before your first 15 units.',
+          text: closed
+            ? `Not signed up for CSU TSP, at ${fmt1(totalUnits!)} units (window is ${RULES.tspUnitWindow})`
+            : urgent
+              ? `Not signed up for CSU TSP, ${fmt1(left!)} ${left === 1 ? 'unit' : 'units'} left in the ${RULES.tspUnitWindow}-unit window`
+              : 'Not signed up for CSU TSP',
+          ask: closed
+            ? "We want to check with you about the CSU Transfer Success Pathway and whether signing up is still an option."
+            : 'You can sign up for the CSU Transfer Success Pathway, which can lock in your path to a CSU early. We want to help you sign up soon.',
         });
       }
     }
@@ -300,7 +324,7 @@ export function evaluate(row: StudentRow): Evaluated {
   let daysSinceContact: number | null = null;
   if (lastContact) {
     ran++;
-    daysSinceContact = daysBetween(lastContact, AS_OF);
+    daysSinceContact = daysBetween(lastContact, asOf);
     const ask = "It's been a while since we last met, and we want to make sure your transfer plan is on track.";
     if (daysSinceContact > RULES.noContactRedDays) {
       push({ severity: 'red', rank: RANK.contact, text: `No counselor contact in ${daysSinceContact} days`, ask });
@@ -345,9 +369,9 @@ export function evaluate(row: StudentRow): Evaluated {
   return { row, status, reasons, missing, noData: ran === 0, lastContact, daysSinceContact, targetType, cohort };
 }
 
-export function evaluateAll(rows: StudentRow[]): Evaluated[] {
+export function evaluateAll(rows: StudentRow[], asOf: Date = todayUtc()): Evaluated[] {
   return rows
-    .map(evaluate)
+    .map(r => evaluate(r, asOf))
     .sort((a, b) =>
       ORDER[a.status] - ORDER[b.status] ||
       reasonsWeight(b) - reasonsWeight(a) ||

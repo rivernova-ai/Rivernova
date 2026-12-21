@@ -1,8 +1,15 @@
 import { STATUS_LABEL, type Evaluated } from './engine';
 
-export const EXPORT_COLUMNS = ['Status', 'Student', 'Major', 'Transfer target', 'Last check-in', 'Why', 'Contacted'] as const;
+export const EXPORT_COLUMNS = ['Status', 'Student', 'Student ID', 'Email', 'Cohort', 'Major', 'Transfer target', 'Last check-in', 'Why', 'Contacted'] as const;
 
-const esc = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+/**
+ * CSV cell. Values starting with = + - @ (or tab/CR) are prefixed with ' so Excel and
+ * Sheets treat them as text, not formulas (CSV injection).
+ */
+const esc = (raw: string) => {
+  const v = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+};
 
 export function isoDate(d: Date | null): string {
   return d ? d.toISOString().slice(0, 10) : '';
@@ -23,6 +30,9 @@ export function toCsv(rows: Evaluated[], contacted: Set<number>): string {
       [
         STATUS_LABEL[e.status],
         e.row.name ?? '',
+        e.row.student_id ?? '',
+        e.row.email ?? '',
+        e.cohort === 'freshman' ? 'CSU TSP freshman' : 'Transfer',
         e.row.major ?? '',
         e.row.target_campus ?? '',
         isoDate(e.lastContact) || (e.row.last_contact ?? ''),

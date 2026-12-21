@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { marketingFontVars } from '@/components/marketing/fonts';
 import { parseCsvText, parseFile, type ParsedFile } from '@/lib/transfer/parse';
 import { applyMapping, autoMap, coreFieldsFor, FIELD_LABELS, type Mapping } from '@/lib/transfer/schema';
-import { evaluateAll, STATUS_LABEL, type Cohort, type Status } from '@/lib/transfer/engine';
+import { evaluateAll, SAMPLE_AS_OF, STATUS_LABEL, todayUtc, type Cohort, type Status } from '@/lib/transfer/engine';
 import { downloadCsv, toCsv } from '@/lib/transfer/export';
 import { SAMPLE_CSV, SAMPLE_FILENAME } from '@/lib/transfer/sample';
 import { FileDrop, type FileDropHandle } from './FileDrop';
@@ -19,6 +19,8 @@ interface Loaded {
   source: Source;
   parsed: ParsedFile;
   mapping: Mapping;
+  /** Date the rules measure from: today for real files, a fixed date for the sample. */
+  asOf: Date;
 }
 
 /** The cleared state: no file, no rows. */
@@ -26,11 +28,12 @@ const EMPTY: Loaded = {
   source: { kind: 'none', name: 'No file loaded' },
   parsed: { headers: [], rows: [], headerLine: 1 },
   mapping: {},
+  asOf: SAMPLE_AS_OF,
 };
 
 function loadSample(): Loaded {
   const parsed = parseCsvText(SAMPLE_CSV);
-  return { source: { kind: 'sample', name: SAMPLE_FILENAME }, parsed, mapping: autoMap(parsed.headers) };
+  return { source: { kind: 'sample', name: SAMPLE_FILENAME }, parsed, mapping: autoMap(parsed.headers), asOf: SAMPLE_AS_OF };
 }
 
 const STATUS_ORDER: Status[] = ['red', 'yellow', 'unknown', 'green'];
@@ -72,8 +75,8 @@ export function TransferWatch() {
   const inspectorRef = useRef<HTMLElement>(null);
 
   const all = useMemo(
-    () => evaluateAll(applyMapping(data.parsed.rows, data.mapping)),
-    [data.parsed.rows, data.mapping],
+    () => evaluateAll(applyMapping(data.parsed.rows, data.mapping), data.asOf),
+    [data.parsed.rows, data.mapping, data.asOf],
   );
   const freshmenCount = all.filter(r => r.cohort === 'freshman').length;
   const transferCount = all.length - freshmenCount;
@@ -133,7 +136,7 @@ export function TransferWatch() {
       if (Object.keys(mapping).length === 0) {
         throw new Error('it doesn\u2019t look like a student export. None of its columns match fields like Name, Major, GPA, Units or Last check-in.');
       }
-      setData({ source: { kind: 'file', name: file.name }, parsed, mapping });
+      setData({ source: { kind: 'file', name: file.name }, parsed, mapping, asOf: todayUtc() });
       setContacted(new Set());
       resetView();
     } catch (e) {
