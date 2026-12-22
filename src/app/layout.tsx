@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import { AuthProvider } from "@/lib/auth";
 
 export const metadata: Metadata = {
   title: "Rivernova",
-  description: "Find your perfect school with AI-powered, unbiased education consulting. No commissions, no hidden agendas — just honest recommendations.",
+  description: "Turn scattered student exports into weekly transfer action. Transfer Watch runs in your browser; student data never leaves it.",
 };
 
 export default function RootLayout({
@@ -15,9 +14,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className="antialiased font-sans">
-        <AuthProvider>
-          {children}
-        </AuthProvider>
+        {children}
       </body>
     </html>
   );

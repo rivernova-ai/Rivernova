@@ -22,8 +22,8 @@ const securityHeaders = [
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob:",
       "font-src 'self' data:",
-      // Supabase REST + realtime WebSocket
-      `connect-src 'self' https://*.supabase.co wss://*.supabase.co`,
+      // No third-party hosts: the public site has no backend or database.
+      "connect-src 'self'",
       "frame-ancestors 'none'",
       "object-src 'none'",
       "base-uri 'self'",
