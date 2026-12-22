@@ -81,9 +81,11 @@ const nextConfig: NextConfig = {
     ];
   },
   async rewrites() {
-    // Offline API: rewrite to a path with no route so it returns the 404 page instead of running the handler.
+    // Every API route belonged to the offline student portal (chat, essays, matches, school data).
+    // Rewrite them all to a path with no route so they return 404 and no handler (or paid AI call) runs.
+    // Remove this rule before adding any new API route the public site needs.
     return {
-      beforeFiles: [{ source: "/api/chat", destination: "/__offline" }],
+      beforeFiles: [{ source: "/api/:path*", destination: "/__offline" }],
       afterFiles: [],
       fallback: [],
     };
