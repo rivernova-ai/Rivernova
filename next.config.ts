@@ -68,6 +68,26 @@ const nextConfig: NextConfig = {
         : []),
     ];
   },
+  async redirects() {
+    // The site is Transfer Watch only. Removed and offline pages send visitors home.
+    // Not permanent, so browsers don't cache it. Redirects run before middleware, so no portal code executes.
+    // The student portal code is kept in the repo (src/app/dashboard, onboarding, admin, auth) but unreachable.
+    return [
+      { source: "/pricing", destination: "/", permanent: false },
+      { source: "/dashboard/:path*", destination: "/", permanent: false },
+      { source: "/onboarding/:path*", destination: "/", permanent: false },
+      { source: "/admin/:path*", destination: "/", permanent: false },
+      { source: "/auth/callback", destination: "/", permanent: false },
+    ];
+  },
+  async rewrites() {
+    // Offline API: rewrite to a path with no route so it returns the 404 page instead of running the handler.
+    return {
+      beforeFiles: [{ source: "/api/chat", destination: "/__offline" }],
+      afterFiles: [],
+      fallback: [],
+    };
+  },
 };
 
 export default nextConfig;

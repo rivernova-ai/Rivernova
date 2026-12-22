@@ -2,7 +2,6 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import { Navbar, DEMO_HREF } from '@/components/layout/Navbar';
-import { CookieConsent } from '@/components/layout/CookieConsent';
 import { RevealHeading } from '@/components/marketing/RevealHeading';
 import { Reveal } from '@/components/marketing/Reveal';
 import { SiteFooter } from '@/components/marketing/SiteFooter';
@@ -57,7 +56,7 @@ export default function Home() {
           <RevealHeading
             as="h1"
             className={`${s.h1} ${l.heroTitle}`}
-            segments={[{ text: 'Turn scattered student exports' }, { text: 'into solid executions.', className: s.fade }]}
+            segments={[{ text: 'Turn scattered student exports' }, { text: 'into weekly transfer action.', className: s.fade }]}
           />
 
           <Reveal delay={250}>
@@ -204,7 +203,6 @@ export default function Home() {
       </section>
 
       <SiteFooter />
-      <CookieConsent />
     </main>
   );
 }

@@ -14,10 +14,9 @@ export function SiteFooter() {
           </svg>
           Rivernova
         </span>
-        <span className={s.footTagline}>Turn scattered student exports into solid executions.</span>
+        <span className={s.footTagline}>Turn scattered student exports into weekly transfer action.</span>
         <span className={s.grow} />
         <Link href="/transfer-watch">Transfer Watch</Link>
-        <Link href="/pricing">Pricing</Link>
         <Link href="/privacy">Privacy</Link>
         <Link href="/terms">Terms</Link>
         <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>

@@ -5,21 +5,6 @@ import s from './marketing.module.css';
 
 export type FaqEntry = { q: string; a: string };
 
-export const FAQS: Record<'free' | 'use' | 'data', FaqEntry> = {
-  free: {
-    q: 'Is it actually free for students?',
-    a: 'Yes. We monetize through B2B enterprise licenses for universities & institutions, never student fees or school kickbacks.',
-  },
-  use: {
-    q: 'How do universities & institutions use Rivernova?',
-    a: 'Advisors use our zero-config dashboard to audit transcripts in 10 seconds, route impacted students into alternate majors, and track graduation ROI without replacing Slate or PeopleSoft.',
-  },
-  data: {
-    q: 'How do you protect student data and FERPA compliance?',
-    a: 'Our 6–8 week pilot requires zero student PII. Campus-wide rollouts operate under strict FERPA data-processing agreements with full SSO encryption.',
-  },
-};
-
 function FaqItem({
   id,
   entry,
