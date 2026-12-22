@@ -7,8 +7,19 @@ export type Severity = 'red' | 'yellow';
 /** A student's overall status. "unknown" = not enough data to call them on track. */
 export type Status = 'red' | 'yellow' | 'unknown' | 'green';
 
+/** What a flag links the student to: a typed object (a deadline, a course...) in a given state. */
+export type LinkKind = 'deadline' | 'course' | 'requirement' | 'pathway' | 'checkin' | 'support';
+export const LINK_ORDER: LinkKind[] = ['deadline', 'course', 'requirement', 'pathway', 'checkin', 'support'];
+export const LINK_LABEL: Record<LinkKind, string> = {
+  deadline: 'Deadlines', course: 'Courses', requirement: 'Requirements', pathway: 'Pathways', checkin: 'Check-ins', support: 'Support',
+};
+
 export interface Reason {
   severity: Severity;
+  /** Link type, linked object and its state, e.g. course · "CHEM 1B" · "Failed (F)". */
+  kind: LinkKind;
+  object: string;
+  state: string;
   /** For the counselor: names the fact, e.g. "Withdrew from MATH 1B". */
   text: string;
   /** For the student: one plain sentence used in the draft nudge. */
@@ -175,6 +186,7 @@ export function evaluate(row: StudentRow, asOf: Date = todayUtc()): Evaluated {
     if (gaps.length) {
       push({
         severity: wf.length ? 'red' : 'yellow', rank: RANK.ge,
+        kind: 'requirement', object: `Cal-GETC ${gaps.join(', ')}`, state: `${plural(gaps.length, 'area')} open`,
         text: `Missing Cal-GETC ${gaps.join(', ')}`,
         ask: `You still need Cal-GETC ${gaps.length === 1 ? 'area' : 'areas'} ${joinAnd(gaps)}, and we want to make sure they fit your plan.`,
       });
@@ -190,6 +202,7 @@ export function evaluate(row: StudentRow, asOf: Date = todayUtc()): Evaluated {
     if (short > 0) {
       push({
         severity: short > RULES.unitsShortRedOver ? 'red' : 'yellow', rank: RANK.units,
+        kind: 'requirement', object: `${RULES.unitsTarget} transferable units`, state: `${fmt1(total)} done, ${fmt1(short)} short`,
         text: `${fmt1(total)} units completed or in progress, ${fmt1(short)} short of ${RULES.unitsTarget}`,
         ask: `You have ${fmt1(total)} units done or in progress, and transfer usually needs ${RULES.unitsTarget}. Let's map out the rest.`,
       });
@@ -206,12 +219,14 @@ export function evaluate(row: StudentRow, asOf: Date = todayUtc()): Evaluated {
     if (gpa < floor) {
       push({
         severity: 'red', rank: RANK.gpa,
+        kind: 'requirement', object: `${targetType} GPA minimum ${floor.toFixed(1)}`, state: `GPA ${fmt1(gpa)}, below`,
         text: `GPA ${fmt1(gpa)}, below the ${targetType} minimum of ${floor.toFixed(1)}`,
         ask: `Your GPA is below the ${targetType} transfer minimum, and we'd like to talk through options.`,
       });
     } else if (gpa <= floor + RULES.gpaWarnMargin + 1e-9) {
       push({
         severity: 'yellow', rank: RANK.gpa,
+        kind: 'requirement', object: `${targetType} GPA minimum ${floor.toFixed(1)}`, state: `GPA ${fmt1(gpa)}, close`,
         text: `GPA ${fmt1(gpa)}, within ${RULES.gpaWarnMargin} of the ${targetType} minimum of ${floor.toFixed(1)}`,
         ask: `Your GPA is close to the ${targetType} transfer minimum, so this term's grades matter.`,
       });
@@ -223,13 +238,14 @@ export function evaluate(row: StudentRow, asOf: Date = todayUtc()): Evaluated {
     ran++;
     for (const x of wf) {
       push(x.grade === 'W'
-        ? { severity: 'red', rank: RANK.wf, text: `Withdrew from ${x.course}`, ask: `We saw a W in ${x.course} and want to check how it affects your transfer plan.` }
-        : { severity: 'red', rank: RANK.wf, text: `Failed ${x.course}`, ask: `We saw ${x.course} didn't go as planned and want to help you adjust your transfer plan.` });
+        ? { severity: 'red', rank: RANK.wf, kind: 'course', object: x.course, state: 'Withdrew (W)', text: `Withdrew from ${x.course}`, ask: `We saw a W in ${x.course} and want to check how it affects your transfer plan.` }
+        : { severity: 'red', rank: RANK.wf, kind: 'course', object: x.course, state: 'Failed (F)', text: `Failed ${x.course}`, ask: `We saw ${x.course} didn't go as planned and want to help you adjust your transfer plan.` });
     }
     // Never silently drop a W/F entry we can't read: surface it for a human to check.
     for (const item of unreadWf) {
       push({
         severity: 'yellow', rank: RANK.wf,
+        kind: 'course', object: item, state: 'Unreadable entry',
         text: `Couldn't read "${item}" in failed / withdrawn courses`,
         ask: 'We want to double-check one of your courses with you.',
       });
@@ -245,8 +261,8 @@ export function evaluate(row: StudentRow, asOf: Date = todayUtc()): Evaluated {
       ran++;
       if (appliedUc === false) {
         const d = until(RULES.deadlines.uc_app);
-        if (d < 0) push({ severity: 'red', rank: RANK.deadline, text: 'UC application deadline passed, not applied', ask: "The UC application deadline has passed and we don't see an application from you. Let's talk about your options." });
-        else if (d <= soon) push({ severity: 'yellow', rank: RANK.deadline, text: `UC application due in ${plural(d, 'day')}, not applied`, ask: `Your UC application is due in ${plural(d, 'day')}.` });
+        if (d < 0) push({ severity: 'red', rank: RANK.deadline, kind: 'deadline', object: 'UC application', state: 'Passed, not applied', text: 'UC application deadline passed, not applied', ask: "The UC application deadline has passed and we don't see an application from you. Let's talk about your options." });
+        else if (d <= soon) push({ severity: 'yellow', rank: RANK.deadline, kind: 'deadline', object: 'UC application', state: `Due in ${plural(d, 'day')}`, text: `UC application due in ${plural(d, 'day')}, not applied`, ask: `Your UC application is due in ${plural(d, 'day')}.` });
       }
     }
     // TAG: only for campuses that offer it.
@@ -255,8 +271,8 @@ export function evaluate(row: StudentRow, asOf: Date = todayUtc()): Evaluated {
       ran++;
       if (tag === false) {
         const d = until(RULES.deadlines.uc_tag);
-        if (d < 0) push({ severity: 'yellow', rank: RANK.deadline, text: 'TAG deadline passed, not filed', ask: "The TAG deadline for this year has passed and we don't see one on file. Let's plan your next step." });
-        else if (d <= soon) push({ severity: 'yellow', rank: RANK.deadline, text: `TAG due in ${plural(d, 'day')}, not filed`, ask: `Your TAG is due in ${plural(d, 'day')}.` });
+        if (d < 0) push({ severity: 'yellow', rank: RANK.deadline, kind: 'deadline', object: 'UC TAG', state: 'Passed, not filed', text: 'TAG deadline passed, not filed', ask: "The TAG deadline for this year has passed and we don't see one on file. Let's plan your next step." });
+        else if (d <= soon) push({ severity: 'yellow', rank: RANK.deadline, kind: 'deadline', object: 'UC TAG', state: `Due in ${plural(d, 'day')}`, text: `TAG due in ${plural(d, 'day')}, not filed`, ask: `Your TAG is due in ${plural(d, 'day')}.` });
       }
     }
   } else if (transfer && targetType === 'CSU') {
@@ -265,8 +281,8 @@ export function evaluate(row: StudentRow, asOf: Date = todayUtc()): Evaluated {
       ran++;
       if (appliedCsu === false) {
         const d = until(RULES.deadlines.csu_app);
-        if (d < 0) push({ severity: 'red', rank: RANK.deadline, text: 'CSU application deadline passed, not applied', ask: "The CSU application deadline has passed and we don't see an application from you. Let's talk about your options." });
-        else if (d <= soon) push({ severity: 'yellow', rank: RANK.deadline, text: `CSU application due in ${plural(d, 'day')}, not applied`, ask: `Your CSU application is due in ${plural(d, 'day')}.` });
+        if (d < 0) push({ severity: 'red', rank: RANK.deadline, kind: 'deadline', object: 'CSU application', state: 'Passed, not applied', text: 'CSU application deadline passed, not applied', ask: "The CSU application deadline has passed and we don't see an application from you. Let's talk about your options." });
+        else if (d <= soon) push({ severity: 'yellow', rank: RANK.deadline, kind: 'deadline', object: 'CSU application', state: `Due in ${plural(d, 'day')}`, text: `CSU application due in ${plural(d, 'day')}, not applied`, ask: `Your CSU application is due in ${plural(d, 'day')}.` });
       }
     }
   }
@@ -278,11 +294,11 @@ export function evaluate(row: StudentRow, asOf: Date = todayUtc()): Evaluated {
     if (supp === false) {
       if (targetType === 'UC') {
         const d = until(RULES.deadlines.uc_supplemental);
-        if (d < 0) push({ severity: 'red', rank: RANK.deadline, text: 'Supplemental deadline passed, not submitted', ask: "The supplemental deadline has passed and we don't see yours. Let's check what you can still do." });
-        else if (d <= soon) push({ severity: 'yellow', rank: RANK.deadline, text: `Supplemental due in ${plural(d, 'day')}, not submitted`, ask: `Your supplemental application is due in ${plural(d, 'day')}.` });
-        else push({ severity: 'yellow', rank: RANK.deadline, text: 'Supplemental application not submitted', ask: "We don't see your supplemental application yet." });
+        if (d < 0) push({ severity: 'red', rank: RANK.deadline, kind: 'deadline', object: 'Supplemental application', state: 'Passed, not submitted', text: 'Supplemental deadline passed, not submitted', ask: "The supplemental deadline has passed and we don't see yours. Let's check what you can still do." });
+        else if (d <= soon) push({ severity: 'yellow', rank: RANK.deadline, kind: 'deadline', object: 'Supplemental application', state: `Due in ${plural(d, 'day')}`, text: `Supplemental due in ${plural(d, 'day')}, not submitted`, ask: `Your supplemental application is due in ${plural(d, 'day')}.` });
+        else push({ severity: 'yellow', rank: RANK.deadline, kind: 'deadline', object: 'Supplemental application', state: 'Not submitted', text: 'Supplemental application not submitted', ask: "We don't see your supplemental application yet." });
       } else {
-        push({ severity: 'yellow', rank: RANK.deadline, text: 'Supplemental application not submitted', ask: "We don't see your supplemental application yet." });
+        push({ severity: 'yellow', rank: RANK.deadline, kind: 'deadline', object: 'Supplemental application', state: 'Not submitted', text: 'Supplemental application not submitted', ask: "We don't see your supplemental application yet." });
       }
     }
   }
@@ -299,6 +315,10 @@ export function evaluate(row: StudentRow, asOf: Date = todayUtc()): Evaluated {
         const closed = left !== null && left <= 0;
         push({
           severity: urgent ? 'red' : 'yellow', rank: RANK.tsp,
+          kind: 'pathway', object: 'CSU Transfer Success Pathway',
+          state: closed
+            ? `Not signed up, ${fmt1(totalUnits!)} units`
+            : urgent ? `Not signed up, ${fmt1(left!)} ${left === 1 ? 'unit' : 'units'} left` : 'Not signed up',
           text: closed
             ? `Not signed up for CSU TSP, at ${fmt1(totalUnits!)} units (window is ${RULES.tspUnitWindow})`
             : urgent
@@ -314,7 +334,7 @@ export function evaluate(row: StudentRow, asOf: Date = todayUtc()): Evaluated {
     if (workshop !== null) {
       ran++;
       if (workshop === false && tsp !== true) {
-        push({ severity: 'yellow', rank: RANK.tsp, text: 'Has not attended a TSP workshop', ask: 'We have a short CSU Transfer Success Pathway workshop coming up and want to save you a seat.' });
+        push({ severity: 'yellow', rank: RANK.tsp, kind: 'pathway', object: 'TSP workshop', state: 'Not attended', text: 'Has not attended a TSP workshop', ask: 'We have a short CSU Transfer Success Pathway workshop coming up and want to save you a seat.' });
       }
     }
   }
@@ -327,9 +347,9 @@ export function evaluate(row: StudentRow, asOf: Date = todayUtc()): Evaluated {
     daysSinceContact = daysBetween(lastContact, asOf);
     const ask = "It's been a while since we last met, and we want to make sure your transfer plan is on track.";
     if (daysSinceContact > RULES.noContactRedDays) {
-      push({ severity: 'red', rank: RANK.contact, text: `No counselor contact in ${daysSinceContact} days`, ask });
+      push({ severity: 'red', rank: RANK.contact, kind: 'checkin', object: 'Counselor check-in', state: `${daysSinceContact} days ago`, text: `No counselor contact in ${daysSinceContact} days`, ask });
     } else if (daysSinceContact > RULES.noContactYellowDays) {
-      push({ severity: 'yellow', rank: RANK.contact, text: `No counselor contact in ${daysSinceContact} days`, ask });
+      push({ severity: 'yellow', rank: RANK.contact, kind: 'checkin', object: 'Counselor check-in', state: `${daysSinceContact} days ago`, text: `No counselor contact in ${daysSinceContact} days`, ask });
     }
   } else missing.push('last counselor contact');
 
@@ -337,7 +357,7 @@ export function evaluate(row: StudentRow, asOf: Date = todayUtc()): Evaluated {
   const aid = yn(row.finaid_complete);
   if (aid !== null) {
     ran++;
-    if (aid === false) push({ severity: 'yellow', rank: RANK.aid, text: 'Financial aid file incomplete', ask: 'Your financial aid file looks incomplete, and we can help you sort out what is missing.' });
+    if (aid === false) push({ severity: 'yellow', rank: RANK.aid, kind: 'support', object: 'Financial aid file', state: 'Incomplete', text: 'Financial aid file incomplete', ask: 'Your financial aid file looks incomplete, and we can help you sort out what is missing.' });
   }
 
   // 7. Major prep
@@ -345,7 +365,7 @@ export function evaluate(row: StudentRow, asOf: Date = todayUtc()): Evaluated {
   const prep = transfer ? yn(row.major_prep_complete) : null;
   if (prep !== null) {
     ran++;
-    if (prep === false) push({ severity: 'yellow', rank: RANK.prep, text: 'Major prep incomplete', ask: 'You still have major prep courses to finish for your target school.' });
+    if (prep === false) push({ severity: 'yellow', rank: RANK.prep, kind: 'requirement', object: 'Major prep', state: 'Incomplete', text: 'Major prep incomplete', ask: 'You still have major prep courses to finish for your target school.' });
   }
 
   // 8. Course not on the ADT list
@@ -354,7 +374,7 @@ export function evaluate(row: StudentRow, asOf: Date = todayUtc()): Evaluated {
     for (const c of list(row.courses_in_progress)) {
       if (/not on adt list/i.test(c)) {
         const course = c.replace(/\(.*?\)/g, '').replace(/not on adt list/i, '').replace(/[-–,:]+\s*$/, '').trim() || c;
-        push({ severity: 'yellow', rank: RANK.adt, text: `Enrolled in ${course}, not on ADT list`, ask: `${course} doesn't count toward your ADT, so let's check your schedule.` });
+        push({ severity: 'yellow', rank: RANK.adt, kind: 'course', object: course, state: 'Not on ADT list', text: `Enrolled in ${course}, not on ADT list`, ask: `${course} doesn't count toward your ADT, so let's check your schedule.` });
       }
     }
   }

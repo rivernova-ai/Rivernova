@@ -579,8 +579,7 @@
 }
 
 /* labels never wrap */
-.colHead .mono,
-.fact .mono {
+.colHead .mono {
   white-space: nowrap;
 }
 
@@ -745,21 +744,56 @@
   font-size: 15px;
 }
 
-/* ── Inspector ── */
+/* ── Object view (inspector) ──
+   A student as a typed object: identity, properties, linked objects, actions. */
 
 .inspector {
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  padding: 20px;
+  gap: 24px;
+  padding: 22px;
   background: var(--card);
   box-shadow: inset 1px 0 0 var(--rule);
   min-width: 0;
 }
 
-.inspectorHead {
+.objHead {
   display: grid;
-  gap: 10px;
+  gap: 12px;
+  padding-bottom: 20px;
+  box-shadow: inset 0 -1px 0 var(--rule);
+}
+
+.objType {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 500 11px/1 var(--mono);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--gray);
+}
+
+/* Type badge: the octagon cut of the Rivernova mark, in crimson. */
+.objGlyph {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  background: var(--accent);
+  color: var(--on-accent);
+  clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%);
+}
+
+.objKey {
+  margin-left: auto;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--dim);
+  letter-spacing: 0.02em;
+  text-transform: none;
+  font-variant-numeric: tabular-nums;
 }
 
 .inspectorTop {
@@ -790,62 +824,217 @@
   letter-spacing: -0.03em;
 }
 
-.iMeta {
-  font: 400 12px/1.5 var(--mono);
+.block {
+  display: grid;
+  gap: 10px;
+}
+
+.blockHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font: 500 11px/1 var(--mono);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
   color: var(--gray);
 }
 
-.facts {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+.blockCount {
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--dim);
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Properties: a quiet two-column record. */
+.props {
+  margin: 0;
   border-radius: 10px;
   background: var(--panel);
   box-shadow: 0 0 0 1px var(--rule);
 }
 
-.fact {
+.props > div {
   display: grid;
-  gap: 6px;
-  padding: 10px 12px;
+  grid-template-columns: 100px minmax(0, 1fr);
+  gap: 12px;
+  padding: 9px 12px;
 }
 
-.fact + .fact {
-  box-shadow: inset 1px 0 0 var(--rule);
+.props > div + div {
+  box-shadow: inset 0 1px 0 var(--rule);
 }
 
-.factValue {
-  font-size: 15px;
-  font-weight: 600;
+.props dt {
+  font-size: 12.5px;
+  color: var(--gray);
+}
+
+.props dd {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 
-.reasons {
+.props dd[data-empty] {
+  color: var(--faint);
+  font-weight: 400;
+}
+
+/* Linked objects: a small link graph drawn as a tree. Root node = this student. */
+.tree {
+  position: relative;
   list-style: none;
-  margin: 8px 0 0;
+  margin: 0;
+  padding: 9px 0 0 9px;
+}
+
+.tree::before {
+  content: '';
+  position: absolute;
+  left: 6px;
+  top: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.branch {
+  position: relative;
+  padding-left: 20px;
+}
+
+/* spine to the next branch */
+.branch:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--rule2);
+}
+
+/* rounded elbow into this branch */
+.branch::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 15px;
+  height: 12px;
+  border-left: 1px solid var(--rule2);
+  border-bottom: 1px solid var(--rule2);
+  border-bottom-left-radius: 7px;
+}
+
+.branchHead {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 24px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.branchHead svg {
+  flex: none;
+  color: var(--gray);
+}
+
+.branchCount {
+  font: 500 11px/1 var(--mono);
+  color: var(--gray);
+}
+
+.leaves {
+  list-style: none;
+  margin: 0 0 6px 5px;
   padding: 0;
 }
 
-.reasons li {
+.leaf {
+  position: relative;
   display: grid;
-  grid-template-columns: 74px 1fr;
-  gap: 10px;
-  padding: 9px 0;
-  box-shadow: inset 0 -1px 0 var(--rule);
-  font-size: 14px;
+  grid-template-columns: 9px minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: center;
+  padding: 5px 0 5px 20px;
 }
 
-.reasons li:first-child {
-  box-shadow: inset 0 1px 0 var(--rule), inset 0 -1px 0 var(--rule);
+.leaf:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--rule2);
 }
 
-.sev {
-  font: 600 10.5px/2 var(--mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+.leaf::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 19px;
+  height: 14px;
+  border-left: 1px solid var(--rule2);
+  border-bottom: 1px solid var(--rule2);
+  border-bottom-left-radius: 7px;
 }
 
-.sevRed { color: var(--red); }
-.sevYellow { color: var(--amber); }
+.node {
+  position: relative;
+  z-index: 1;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.node[data-tone='red'] {
+  background: var(--red);
+  box-shadow: 0 0 0 3px var(--red-soft);
+}
+
+.node[data-tone='yellow'] {
+  background: var(--amber);
+  box-shadow: 0 0 0 3px var(--amber-soft);
+}
+
+.node[data-tone='neutral'] {
+  background: var(--card);
+  box-shadow: inset 0 0 0 1.5px var(--gray);
+}
+
+.leafName {
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 550;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.leafState {
+  grid-column: 2;
+  font: 400 11.5px/1.45 var(--mono);
+  color: var(--gray);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
 
 .fine {
   margin: 0;
@@ -854,21 +1043,62 @@
   color: var(--gray);
 }
 
-.bubble {
-  margin: 8px 0 12px;
-  padding: 12px 14px;
-  border-radius: 14px 14px 14px 4px;
+/* Actions */
+.actionCard {
+  border-radius: 10px;
   background: var(--panel);
   box-shadow: 0 0 0 1px var(--rule);
-  font-size: 14px;
-  line-height: 1.5;
+}
+
+.actionLabel {
+  display: block;
+  padding: 10px 12px;
+  font: 500 11px/1 var(--mono);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--gray);
+  box-shadow: inset 0 -1px 0 var(--rule);
+}
+
+.draft {
+  margin: 0;
+  padding: 12px;
+  font-size: 13.5px;
+  line-height: 1.55;
 }
 
 .actions {
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 6px;
-  flex-wrap: wrap;
+}
+
+.actions > * {
+  justify-content: center;
+  text-align: center;
+}
+
+.actions > :nth-child(3) {
+  grid-column: 1 / -1;
+}
+
+/* Why column + sidebar: link-type glyphs */
+.whyLine {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+}
+
+.whyLine svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--faint);
+}
+
+.navGlyph svg {
+  flex: none;
+  color: var(--gray);
 }
 
 .copied {

@@ -4,13 +4,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { marketingFontVars } from '@/components/marketing/fonts';
 import { parseCsvText, parseFile, type ParsedFile } from '@/lib/transfer/parse';
 import { applyMapping, autoMap, coreFieldsFor, FIELD_LABELS, type Mapping } from '@/lib/transfer/schema';
-import { evaluateAll, SAMPLE_AS_OF, STATUS_LABEL, todayUtc, type Cohort, type Status } from '@/lib/transfer/engine';
+import { evaluateAll, LINK_LABEL, LINK_ORDER, SAMPLE_AS_OF, STATUS_LABEL, todayUtc, type Cohort, type LinkKind, type Status } from '@/lib/transfer/engine';
 import { downloadCsv, toCsv } from '@/lib/transfer/export';
 import { SAMPLE_CSV, SAMPLE_FILENAME } from '@/lib/transfer/sample';
 import { FileDrop, type FileDropHandle } from './FileDrop';
 import { useConfirm } from './ConfirmDialog';
 import { ColumnMapper } from './ColumnMapper';
 import { Inspector, StatusIcon, StudentList } from './ResultsTable';
+import { Glyph } from './glyphs';
 import s from './watch.module.css';
 
 type Source = { kind: 'sample' | 'file' | 'none'; name: string };
@@ -65,6 +66,7 @@ export function TransferWatch() {
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<'all' | Cohort>('all');
   const [statusFilter, setStatusFilter] = useState<Status | null>(null);
+  const [linkFilter, setLinkFilter] = useState<LinkKind | null>(null);
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -82,8 +84,8 @@ export function TransferWatch() {
   const transferCount = all.length - freshmenCount;
   const showViews = freshmenCount > 0 && transferCount > 0;
 
-  // Filters, in order: cohort view → search → status.
-  const scoped = useMemo(() => {
+  // Filters, in order: cohort view → search → link type → status.
+  const base = useMemo(() => {
     const byView = showViews && view !== 'all' ? all.filter(r => r.cohort === view) : all;
     const q = query.trim().toLowerCase();
     if (!q) return byView;
@@ -91,6 +93,18 @@ export function TransferWatch() {
       [r.row.name, r.row.student_id, r.row.major, r.row.target_campus].some(v => (v ?? '').toLowerCase().includes(q)),
     );
   }, [all, showViews, view, query]);
+
+  // How many students link to each object type (a "search around" from Student to Deadlines, Courses...).
+  const linkCounts = useMemo(() => {
+    const c = Object.fromEntries(LINK_ORDER.map(k => [k, 0])) as Record<LinkKind, number>;
+    for (const r of base) for (const k of new Set(r.reasons.map(x => x.kind))) c[k] += 1;
+    return c;
+  }, [base]);
+
+  const scoped = useMemo(
+    () => (linkFilter ? base.filter(r => r.reasons.some(x => x.kind === linkFilter)) : base),
+    [base, linkFilter],
+  );
 
   const counts = useMemo(() => {
     const c: Record<Status, number> = { red: 0, yellow: 0, unknown: 0, green: 0 };
@@ -110,7 +124,7 @@ export function TransferWatch() {
   const needsMapper = data.source.kind === 'file' && missingCore.length > 0;
   const currentName = data.source.kind === 'sample' ? 'the sample file' : data.source.kind === 'none' ? 'an empty page' : data.source.name;
 
-  const resetView = () => { setView('all'); setStatusFilter(null); setQuery(''); setSelectedId(null); };
+  const resetView = () => { setView('all'); setStatusFilter(null); setLinkFilter(null); setQuery(''); setSelectedId(null); };
 
   const marksLine = () =>
     `You marked ${contacted.size} ${contacted.size === 1 ? 'student' : 'students'} as contacted. Those marks aren\u2019t saved anywhere, so export CSV first if you want to keep them.`;
@@ -185,7 +199,7 @@ export function TransferWatch() {
   const toggleContacted = (id: number) =>
     setContacted(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
-  const listTitle = statusFilter ? STATUS_LABEL[statusFilter] : 'Who to call';
+  const listTitle = statusFilter ? STATUS_LABEL[statusFilter] : linkFilter ? `Linked to ${LINK_LABEL[linkFilter].toLowerCase()}` : 'Who to call';
 
   return (
     <div className={`${s.page} ${marketingFontVars}`}>
@@ -275,6 +289,24 @@ export function TransferWatch() {
                 ))}
               </div>
 
+              {LINK_ORDER.some(k => linkCounts[k] > 0) && (
+                <div className={s.group} role="group" aria-label="Linked to">
+                  <span className={`${s.mono} ${s.groupLabel}`}>Linked to</span>
+                  {LINK_ORDER.filter(k => linkCounts[k] > 0).map(k => (
+                    <button
+                      key={k}
+                      type="button"
+                      className={s.navItem}
+                      aria-pressed={linkFilter === k}
+                      onClick={() => { setLinkFilter(linkFilter === k ? null : k); setStatusFilter(null); }}
+                    >
+                      <span className={`${s.navLeft} ${s.navGlyph}`}><Glyph kind={k} />{LINK_LABEL[k]}</span>
+                      <span className={s.count}>{linkCounts[k]}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
               <div className={s.group}>
                 <span className={`${s.mono} ${s.groupLabel}`}>Data</span>
                 <div className={s.fileCard}>
@@ -359,7 +391,7 @@ export function TransferWatch() {
                   ) : (
                     <>
                       <strong>{all.length ? 'No students match' : 'No student rows found'}</strong>
-                      <span>{all.length ? 'Clear the search or pick another status.' : 'Check the column match above.'}</span>
+                      <span>{all.length ? 'Clear the search or pick another filter.' : 'Check the column match above.'}</span>
                     </>
                   )}
                 </div>

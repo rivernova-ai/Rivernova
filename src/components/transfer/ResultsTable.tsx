@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { STATUS_LABEL, type Evaluated, type Status } from '@/lib/transfer/engine';
+import { LINK_LABEL, LINK_ORDER, STATUS_LABEL, type Evaluated, type Status } from '@/lib/transfer/engine';
 import { mailtoFor, nudgeFor } from '@/lib/transfer/nudge';
+import { Glyph } from './glyphs';
 import s from './watch.module.css';
 
 const STATUS_CLASS: Record<Status, string> = { red: s.sRed, yellow: s.sYellow, unknown: s.sGray, green: s.sGreen };
@@ -140,7 +141,12 @@ export function StudentList({
                     </span>
                   ) : (
                     <>
-                      {top.map((r, k) => (k === 0 ? <b key={k}>{r.text}</b> : <span key={k}>{r.text}</span>))}
+                      {top.map((r, k) => (
+                        <span key={k} className={s.whyLine}>
+                          <Glyph kind={r.kind} />
+                          {k === 0 ? <b>{r.text}</b> : <span>{r.text}</span>}
+                        </span>
+                      ))}
                       {extra > 0 && <span className={s.more}>+{extra} more</span>}
                     </>
                   )}
@@ -173,7 +179,10 @@ export function StudentList({
   );
 }
 
-// ── Inspector ────────────────────────────────────────────────────────────────
+// ── Object view ──────────────────────────────────────────────────────────────
+// A student as a typed object: identity, properties, linked objects grouped by link type, actions.
+
+const COHORT_LABEL = { freshman: 'CSU TSP freshman', transfer: 'Transfer' } as const;
 
 export function Inspector({
   e,
@@ -195,7 +204,7 @@ export function Inspector({
       <aside ref={anchorRef} className={s.inspector} aria-label="Student details">
         <div className={s.empty}>
           <strong>No student selected</strong>
-          <span>Pick a student to see every reason and a draft message.</span>
+          <span>Pick a student to see their record, links and a draft message.</span>
         </div>
       </aside>
     );
@@ -204,7 +213,23 @@ export function Inspector({
   const id = e.row._row;
   const units = [e.row.cc_units_completed, e.row.units_in_progress].some(Boolean)
     ? String((Number(e.row.cc_units_completed) || 0) + (Number(e.row.units_in_progress) || 0))
-    : '—';
+    : '';
+  const checkIn = e.lastContact ? `${fmtDate(e.lastContact)} · ${e.daysSinceContact}d ago` : '';
+
+  const properties: [string, string][] = [
+    ['Major', e.row.major ?? ''],
+    ['Cohort', COHORT_LABEL[e.cohort]],
+    ['Units', units],
+    ['GPA', e.row.cum_gpa ?? ''],
+    ['Last check-in', checkIn],
+    ['Email', e.row.email ?? ''],
+  ];
+
+  const groups = LINK_ORDER
+    .map(kind => ({ kind, items: e.reasons.filter(r => r.kind === kind) }))
+    .filter(g => g.items.length);
+  const campus = e.row.target_campus?.trim();
+  const linkCount = e.reasons.length + (campus ? 1 : 0);
 
   const copy = async () => {
     if (await copyText(nudgeFor(e))) {
@@ -215,59 +240,89 @@ export function Inspector({
   };
 
   return (
-    <aside ref={anchorRef} className={s.inspector} aria-label={`Details for ${e.row.name || 'student'}`} aria-live="polite">
-      <div className={s.inspectorHead}>
+    <aside ref={anchorRef} className={s.inspector} aria-label={`Record for ${e.row.name || 'student'}`} aria-live="polite">
+      <header className={s.objHead}>
+        <div className={s.objType}>
+          <span className={s.objGlyph}><Glyph kind="student" size={13} /></span>
+          <span>Student</span>
+          {e.row.student_id && <span className={s.objKey}>{e.row.student_id}</span>}
+        </div>
+        <h2 className={s.iName}>{e.row.name || 'Unnamed student'}</h2>
         <div className={s.inspectorTop}>
           <StatusPill status={e.status} />
           {contacted && <span className={s.contactedChip}>Contacted</span>}
         </div>
-        <h2 className={s.iName}>{e.row.name || 'Unnamed student'}</h2>
-        <span className={s.iMeta}>
-          {[e.row.student_id, metaLine(e)].filter(Boolean).join(' · ') || 'No details in this file'}
-        </span>
-      </div>
+      </header>
 
-      <div className={s.facts}>
-        <div className={s.fact}>
-          <span className={s.mono}>Check-in</span>
-          <span className={s.factValue}>{e.lastContact ? `${e.daysSinceContact}d ago` : '—'}</span>
-        </div>
-        <div className={s.fact}>
-          <span className={s.mono}>Units</span>
-          <span className={s.factValue}>{units}</span>
-        </div>
-        <div className={s.fact}>
-          <span className={s.mono}>GPA</span>
-          <span className={s.factValue}>{e.row.cum_gpa || '—'}</span>
-        </div>
-      </div>
+      <section className={s.block} aria-label="Properties">
+        <h3 className={s.blockHead}>Properties</h3>
+        <dl className={s.props}>
+          {properties.map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd data-empty={v ? undefined : ''}>{v || '—'}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
 
-      <div>
-        <span className={s.mono}>Why</span>
-        {e.reasons.length ? (
-          <ul className={s.reasons}>
-            {e.reasons.map((r, i) => (
-              <li key={i}>
-                <span className={`${s.sev} ${r.severity === 'red' ? s.sevRed : s.sevYellow}`}>
-                  {r.severity === 'red' ? 'Reach out' : 'Watch'}
+      <section className={s.block} aria-label="Linked objects">
+        <h3 className={s.blockHead}>
+          Linked objects<span className={s.blockCount}>{linkCount}</span>
+        </h3>
+        {linkCount > 0 && (
+          <ul className={s.tree}>
+            {campus && (
+              <li className={s.branch}>
+                <span className={s.branchHead}><Glyph kind="target" />Target</span>
+                <ul className={s.leaves}>
+                  <li className={s.leaf}>
+                    <span className={s.node} data-tone="neutral" />
+                    <span className={s.leafName}>{campus}</span>
+                    <span className={s.leafState}>{e.targetType ? `${e.targetType} campus` : 'Campus'}</span>
+                  </li>
+                </ul>
+              </li>
+            )}
+            {groups.map(g => (
+              <li key={g.kind} className={s.branch}>
+                <span className={s.branchHead}>
+                  <Glyph kind={g.kind} />
+                  {LINK_LABEL[g.kind]}
+                  <span className={s.branchCount}>{g.items.length}</span>
                 </span>
-                <span>{r.text}</span>
+                <ul className={s.leaves}>
+                  {g.items.map((r, i) => (
+                    <li key={i} className={s.leaf}>
+                      <span className={s.node} data-tone={r.severity} title={r.severity === 'red' ? 'Reach out' : 'Watch'} />
+                      <span className={s.leafName}>
+                        <span className={s.srOnly}>{r.severity === 'red' ? 'Reach out: ' : 'Watch: '}</span>
+                        {r.object}
+                      </span>
+                      <span className={s.leafState}>{r.state}</span>
+                    </li>
+                  ))}
+                </ul>
               </li>
             ))}
           </ul>
-        ) : (
-          <p className={s.fine} style={{ marginTop: 8 }}>
-            {e.noData ? 'Not in this file: none of the rules had the columns they need.' : 'No rule flagged this student.'}
+        )}
+        {e.reasons.length === 0 && (
+          <p className={s.fine}>
+            {e.noData ? 'None of the rules had the columns they need.' : 'No open issues. No rule flagged this student.'}
           </p>
         )}
         {e.missing.length > 0 && (
-          <p className={s.fine} style={{ marginTop: 10 }}>Not in this file: {e.missing.join(', ')}. Those rules were skipped.</p>
+          <p className={s.fine}>Not in this file: {e.missing.join(', ')}. Those rules were skipped.</p>
         )}
-      </div>
+      </section>
 
-      <div>
-        <span className={s.mono}>Draft message to the student</span>
-        <p className={s.bubble}>{nudgeFor(e)}</p>
+      <section className={s.block} aria-label="Actions">
+        <h3 className={s.blockHead}>Actions</h3>
+        <div className={s.actionCard}>
+          <span className={s.actionLabel}>Draft nudge</span>
+          <p className={s.draft}>{nudgeFor(e)}</p>
+        </div>
         <div className={s.actions}>
           <button type="button" className={`${s.btn} ${s.btnAccent} ${s.btnSmall}`} onClick={copy}>Copy nudge</button>
           {e.row.email ? (
@@ -281,12 +336,12 @@ export function Inspector({
           >
             {contacted ? 'Undo contacted' : 'Mark contacted'}
           </button>
-          {copiedId === id && <span className={s.copied} role="status">Copied</span>}
         </div>
-        <p className={s.fine} style={{ marginTop: 10 }}>
-          {e.row.email ? 'A draft for the counselor. Nothing is sent from this page; the email opens in your own mail app.' : 'A draft for the counselor. Nothing is sent from this page. No email in this file.'}
+        {copiedId === id && <span className={s.copied} role="status">Copied to clipboard</span>}
+        <p className={s.fine}>
+          {e.row.email ? 'Nothing is sent from this page. The email opens in your own mail app.' : 'Nothing is sent from this page. No email in this file.'}
         </p>
-      </div>
+      </section>
     </aside>
   );
 }
