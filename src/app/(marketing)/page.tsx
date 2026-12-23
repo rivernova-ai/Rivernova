@@ -82,9 +82,9 @@ export default function Home() {
           <Link href="/transfer-watch" className={l.shot} aria-label="Open Transfer Watch">
             <Image
               src="/transfer-watch-preview.png"
-              alt="Transfer Watch with sample data: students flagged Reach out, Watch, or On track, with one student's reasons and a drafted message open."
+              alt="Transfer Watch with sample data: students flagged Reach out, Watch, or On track, and one student's record open with properties, linked deadlines, courses, requirements and check-ins, and a drafted message."
               width={2544}
-              height={1784}
+              height={2464}
               sizes="(max-width: 1180px) 100vw, 1120px"
               priority
             />
