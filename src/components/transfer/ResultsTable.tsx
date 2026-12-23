@@ -1,23 +1,18 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { LINK_LABEL, LINK_ORDER, STATUS_LABEL, type Evaluated, type Status } from '@/lib/transfer/engine';
-import { mailtoFor, nudgeFor } from '@/lib/transfer/nudge';
+import { LEAK_LABEL, reasonFor, STATUS_LABEL, type FactSource, type Item, type LeakKind, type Status } from '@/lib/transfer/engine';
+import { MATCH_LABEL, PLANNER_FIELDS, PLANNER_LABELS } from '@/lib/transfer/planner';
+import { FIELD_LABELS, type Field } from '@/lib/transfer/schema';
+import { mailtoFor, outreachFor } from '@/lib/transfer/nudge';
+import { recordText } from '@/lib/transfer/export';
 import { Glyph } from './glyphs';
 import s from './watch.module.css';
 
-const STATUS_CLASS: Record<Status, string> = { red: s.sRed, yellow: s.sYellow, unknown: s.sGray, green: s.sGreen };
+const STATUS_CLASS: Record<Status, string> = { red: s.sRed, yellow: s.sYellow, green: s.sGreen };
 
 /** Status is a word plus a shape, never color alone. */
 export function StatusIcon({ status, size = 14 }: { status: Status; size?: number }) {
-  if (status === 'unknown') {
-    return (
-      <svg width={size} height={size} viewBox="0 0 14 14" aria-hidden="true">
-        <circle cx="7" cy="7" r="5.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeDasharray="2.2 1.8" />
-        <path d="M5.6 5.6a1.5 1.5 0 112.1 1.4c-.5.2-.7.5-.7 1M7 9.8v.1" stroke="currentColor" strokeWidth="1.4" fill="none" strokeLinecap="round" />
-      </svg>
-    );
-  }
   if (status === 'red') {
     return (
       <svg width={size} height={size} viewBox="0 0 14 14" aria-hidden="true">
@@ -51,14 +46,6 @@ export function StatusPill({ status }: { status: Status }) {
   );
 }
 
-const fmtDate = (d: Date) =>
-  d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-
-const metaLine = (e: Evaluated) =>
-  [e.row.major, e.row.target_campus && `${e.row.target_campus}${e.targetType ? ` (${e.targetType})` : ''}`, e.cohort === 'freshman' && 'TSP cohort']
-    .filter(Boolean)
-    .join(' · ');
-
 async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
@@ -77,92 +64,91 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-// ── List ─────────────────────────────────────────────────────────────────────
+function RecordChip({ e, sisLoaded }: { e: Item; sisLoaded: boolean }) {
+  // Planner file only: every row is a Planner row, so "Planner only" would be noise.
+  if (!sisLoaded) return <span className={s.muted}>Planner</span>;
+  const label = e.source === 'both' ? `Joined · ${e.method === 'name_dob' ? 'Name + DOB' : MATCH_LABEL[e.method!]}` : e.source === 'sis' ? 'SIS only' : 'Planner only';
+  return <span className={s.recordChip} data-tone={e.source}>{label}</span>;
+}
 
-export function StudentList({
+// ── Queue ────────────────────────────────────────────────────────────────────
+
+export function Queue({
   rows,
-  selectedId,
+  selectedKey,
   contacted,
+  sisLoaded,
+  focus,
   onSelect,
 }: {
-  rows: Evaluated[];
-  selectedId: number | null;
-  contacted: Set<number>;
-  onSelect: (id: number) => void;
+  rows: Item[];
+  selectedKey: string | null;
+  contacted: Set<string>;
+  sisLoaded: boolean;
+  /** The leak filter, if any: its flag is the one each row shows. */
+  focus: LeakKind | null;
+  onSelect: (key: string) => void;
 }) {
-  const refs = useRef(new Map<number, HTMLButtonElement>());
+  const refs = useRef(new Map<string, HTMLButtonElement>());
 
-  // Arrow keys move through the list, like an inbox.
+  // Arrow keys move through the queue, like an inbox.
   const onKey = (ev: React.KeyboardEvent, index: number) => {
     const next = ev.key === 'ArrowDown' ? index + 1 : ev.key === 'ArrowUp' ? index - 1 : -1;
     if (next < 0 || next >= rows.length) return;
     ev.preventDefault();
-    const id = rows[next].row._row;
-    onSelect(id);
-    refs.current.get(id)?.focus();
+    const key = rows[next].key;
+    onSelect(key);
+    refs.current.get(key)?.focus();
   };
 
   return (
     <>
       <div className={s.colHead} aria-hidden="true">
-        <span className={s.mono}>Status</span>
+        <span className={s.mono}>Priority</span>
         <span className={s.mono}>Student</span>
-        <span className={s.mono}>Why</span>
-        <span className={s.mono}>Last check-in</span>
+        <span className={s.mono}>Why flagged</span>
+        <span className={s.mono}>Record</span>
         <span />
       </div>
       <ul className={s.list} aria-label="Students, most urgent first">
         {rows.map((e, i) => {
-          const id = e.row._row;
-          const top = e.reasons.slice(0, 2);
-          const extra = e.reasons.length - top.length;
+          // Tag and reason come from the same flag: they can't disagree.
+          const r = reasonFor(e, focus);
+          const more = e.flags.length - 1;
           return (
-            <li key={id}>
+            <li key={e.key}>
               <button
-                ref={el => { if (el) refs.current.set(id, el); else refs.current.delete(id); }}
+                ref={el => { if (el) refs.current.set(e.key, el); else refs.current.delete(e.key); }}
                 type="button"
                 className={s.row}
-                data-contacted={contacted.has(id) ? '' : undefined}
-                aria-current={selectedId === id ? 'true' : undefined}
-                aria-label={`${e.row.name || 'Unnamed student'}, ${STATUS_LABEL[e.status]}`}
+                data-contacted={contacted.has(e.key) ? '' : undefined}
+                aria-current={selectedKey === e.key ? 'true' : undefined}
+                aria-label={`${e.name}, ${STATUS_LABEL[e.status]}`}
                 style={{ animationDelay: `${Math.min(i, 12) * 22}ms` }}
-                onClick={() => onSelect(id)}
+                onClick={() => onSelect(e.key)}
                 onKeyDown={ev => onKey(ev, i)}
               >
                 <StatusPill status={e.status} />
                 <span className={s.who}>
-                  <span className={s.name}>{e.row.name || 'Unnamed student'}</span>
-                  <span className={s.meta}>{metaLine(e) || e.row.student_id || '—'}</span>
+                  <span className={s.name}>{e.name}</span>
+                  <span className={s.meta}>{[e.studentId, e.target].filter(Boolean).join(' · ') || '—'}</span>
                 </span>
                 <span className={s.why}>
-                  {top.length === 0 ? (
-                    <span className={s.muted}>
-                      {e.missing.length ? `Not in this file: ${e.missing.join(', ')}` : 'Nothing flagged'}
-                    </span>
-                  ) : (
+                  {r ? (
                     <>
-                      {top.map((r, k) => (
-                        <span key={k} className={s.whyLine}>
-                          <Glyph kind={r.kind} />
-                          {k === 0 ? <b>{r.text}</b> : <span>{r.text}</span>}
-                        </span>
-                      ))}
-                      {extra > 0 && <span className={s.more}>+{extra} more</span>}
-                    </>
-                  )}
-                </span>
-                <span className={s.when}>
-                  {e.lastContact ? (
-                    <>
-                      {fmtDate(e.lastContact).replace(/, \d{4}$/, '')}
-                      <small>{e.daysSinceContact}d ago</small>
+                      <span className={s.whyLine}><Glyph kind={r.kind} /><b>{r.text}</b></span>
+                      <span className={s.chips}>
+                        <span className={s.chip} data-tone={r.severity}>{r.tag}</span>
+                        {more > 0 && <span className={s.chipMore}>+{more} more in the record</span>}
+                      </span>
                     </>
                   ) : (
-                    <span className={s.muted}>—</span>
+                    <span className={s.muted}>Nothing flagged</span>
                   )}
                 </span>
-                <span aria-label={contacted.has(id) ? 'Contacted' : undefined}>
-                  {contacted.has(id) && (
+                <span className={s.when}><RecordChip e={e} sisLoaded={sisLoaded} /></span>
+                <span aria-label={contacted.has(e.key) ? 'Contacted' : undefined}>
+                  {contacted.has(e.key) && (
                     <span className={s.tick} title="Contacted">
                       <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
                         <path d="M2 5.2l2 2 4-4.4" stroke="currentColor" strokeWidth="1.7" fill="none" strokeLinecap="round" strokeLinejoin="round" />
@@ -179,168 +165,136 @@ export function StudentList({
   );
 }
 
-// ── Object view ──────────────────────────────────────────────────────────────
-// A student as a typed object: identity, properties, linked objects grouped by link type, actions.
+// ── Drawer ───────────────────────────────────────────────────────────────────
 
-const COHORT_LABEL = { freshman: 'CSU TSP freshman', transfer: 'Transfer' } as const;
+const SIS_SHOWN: Field[] = ['student_id', 'email', 'dob', 'units', 'gpa', 'a2_status', 'b4_status', 'major', 'last_term', 'target_campus'];
+const SOURCE_LABEL: Record<FactSource, string> = { SIS: 'SIS', Planner: 'Planner', Rule: 'Rule' };
 
-export function Inspector({
+function FactList({ rows }: { rows: [string, string][] }) {
+  return (
+    <dl className={s.props}>
+      {rows.map(([k, v]) => (
+        <div key={k}>
+          <dt>{k}</dt>
+          <dd data-empty={v ? undefined : ''}>{v || '—'}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export function Drawer({
   e,
+  sisLoaded,
   contacted,
   onToggleContacted,
+  onClose,
   anchorRef,
 }: {
-  anchorRef?: React.Ref<HTMLElement>;
-  e: Evaluated | null;
+  e: Item;
+  sisLoaded: boolean;
   contacted: boolean;
-  onToggleContacted: (id: number) => void;
+  onToggleContacted: (key: string) => void;
+  onClose: () => void;
+  anchorRef?: React.Ref<HTMLElement>;
 }) {
-  const [copiedId, setCopiedId] = useState<number | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
-  if (!e) {
-    return (
-      <aside ref={anchorRef} className={s.inspector} aria-label="Student details">
-        <div className={s.empty}>
-          <strong>No student selected</strong>
-          <span>Pick a student to see their record, links and a draft message.</span>
-        </div>
-      </aside>
-    );
-  }
-
-  const id = e.row._row;
-  const units = [e.row.cc_units_completed, e.row.units_in_progress].some(Boolean)
-    ? String((Number(e.row.cc_units_completed) || 0) + (Number(e.row.units_in_progress) || 0))
-    : '';
-  const checkIn = e.lastContact ? `${fmtDate(e.lastContact)} · ${e.daysSinceContact}d ago` : '';
-
-  const properties: [string, string][] = [
-    ['Major', e.row.major ?? ''],
-    ['Cohort', COHORT_LABEL[e.cohort]],
-    ['Units', units],
-    ['GPA', e.row.cum_gpa ?? ''],
-    ['Last check-in', checkIn],
-    ['Email', e.row.email ?? ''],
-  ];
-
-  const groups = LINK_ORDER
-    .map(kind => ({ kind, items: e.reasons.filter(r => r.kind === kind) }))
-    .filter(g => g.items.length);
-  const campus = e.row.target_campus?.trim();
-  const linkCount = e.reasons.length + (campus ? 1 : 0);
-
+  const message = outreachFor(e);
   const copy = async () => {
-    if (await copyText(nudgeFor(e))) {
-      setCopiedId(id);
+    if (await copyText(message)) {
+      setCopiedKey(e.key);
       if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => setCopiedId(null), 2500);
+      timer.current = setTimeout(() => setCopiedKey(null), 2500);
     }
   };
 
+  const sisRows: [string, string][] = e.sis ? SIS_SHOWN.map(f => [FIELD_LABELS[f].replace(' (optional)', ''), e.sis![f] ?? '']) : [];
+  const plannerRows: [string, string][] = e.planner
+    ? PLANNER_FIELDS.filter(f => !['first_name', 'last_name'].includes(f)).map(f => [PLANNER_LABELS[f], e.planner![f] ?? ''])
+    : [];
+
   return (
-    <aside ref={anchorRef} className={s.inspector} aria-label={`Record for ${e.row.name || 'student'}`} aria-live="polite">
+    <aside ref={anchorRef} className={s.inspector} aria-label={`Record for ${e.name}`}>
       <header className={s.objHead}>
         <div className={s.objType}>
           <span className={s.objGlyph}><Glyph kind="student" size={13} /></span>
           <span>Student</span>
-          {e.row.student_id && <span className={s.objKey}>{e.row.student_id}</span>}
+          {e.studentId && <span className={s.objKey}>{e.studentId}</span>}
+          <button type="button" className={s.drawerClose} onClick={onClose} aria-label="Close record">
+            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
+          </button>
         </div>
-        <h2 className={s.iName}>{e.row.name || 'Unnamed student'}</h2>
+        <h2 className={s.iName}>{e.name}</h2>
         <div className={s.inspectorTop}>
           <StatusPill status={e.status} />
+          <RecordChip e={e} sisLoaded={sisLoaded} />
           {contacted && <span className={s.contactedChip}>Contacted</span>}
         </div>
       </header>
 
-      <section className={s.block} aria-label="Properties">
-        <h3 className={s.blockHead}>Properties</h3>
-        <dl className={s.props}>
-          {properties.map(([k, v]) => (
-            <div key={k}>
-              <dt>{k}</dt>
-              <dd data-empty={v ? undefined : ''}>{v || '—'}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-
-      <section className={s.block} aria-label="Linked objects">
-        <h3 className={s.blockHead}>
-          Linked objects<span className={s.blockCount}>{linkCount}</span>
-        </h3>
-        {linkCount > 0 && (
+      <section className={s.block} aria-label="Why flagged">
+        <h3 className={s.blockHead}>Why flagged<span className={s.blockCount}>{e.flags.length}</span></h3>
+        {e.flags.length ? (
           <ul className={s.tree}>
-            {campus && (
-              <li className={s.branch}>
-                <span className={s.branchHead}><Glyph kind="target" />Target</span>
-                <ul className={s.leaves}>
-                  <li className={s.leaf}>
-                    <span className={s.node} data-tone="neutral" />
-                    <span className={s.leafName}>{campus}</span>
-                    <span className={s.leafState}>{e.targetType ? `${e.targetType} campus` : 'Campus'}</span>
-                  </li>
-                </ul>
-              </li>
-            )}
-            {groups.map(g => (
-              <li key={g.kind} className={s.branch}>
-                <span className={s.branchHead}>
-                  <Glyph kind={g.kind} />
-                  {LINK_LABEL[g.kind]}
-                  <span className={s.branchCount}>{g.items.length}</span>
+            {e.flags.map((f, i) => (
+              <li key={i} className={s.branch}>
+                <span className={s.branchHead} data-tone={f.severity}>
+                  <Glyph kind={f.kind} />
+                  {LEAK_LABEL[f.kind]}
+                  <span className={s.branchTitle}>{f.title}</span>
                 </span>
                 <ul className={s.leaves}>
-                  {g.items.map((r, i) => (
-                    <li key={i} className={s.leaf}>
-                      <span className={s.node} data-tone={r.severity} title={r.severity === 'red' ? 'Reach out' : 'Watch'} />
-                      <span className={s.leafName}>
-                        <span className={s.srOnly}>{r.severity === 'red' ? 'Reach out: ' : 'Watch: '}</span>
-                        {r.object}
+                  {f.facts.map((x, k) => (
+                    <li key={k} className={s.leaf}>
+                      <span className={s.node} data-tone={x.source === 'Rule' ? 'neutral' : f.severity} />
+                      <span className={s.leafName}>{x.value || '—'}</span>
+                      <span className={s.leafState}>
+                        <span className={s.src} data-src={x.source}>{SOURCE_LABEL[x.source]}</span>
+                        {x.label}
                       </span>
-                      <span className={s.leafState}>{r.state}</span>
                     </li>
                   ))}
                 </ul>
               </li>
             ))}
           </ul>
-        )}
-        {e.reasons.length === 0 && (
-          <p className={s.fine}>
-            {e.noData ? 'None of the rules had the columns they need.' : 'No open issues. No rule flagged this student.'}
-          </p>
-        )}
-        {e.missing.length > 0 && (
-          <p className={s.fine}>Not in this file: {e.missing.join(', ')}. Those rules were skipped.</p>
+        ) : (
+          <p className={s.fine}>No leak flagged. SIS and Planner facts agree with the rules.</p>
         )}
       </section>
 
-      <section className={s.block} aria-label="Actions">
-        <h3 className={s.blockHead}>Actions</h3>
+      <section className={s.block} aria-label="Outreach message">
+        <h3 className={s.blockHead}>Outreach message</h3>
         <div className={s.actionCard}>
-          <span className={s.actionLabel}>Draft nudge</span>
-          <p className={s.draft}>{nudgeFor(e)}</p>
+          <p className={s.draft}>{message}</p>
         </div>
         <div className={s.actions}>
-          <button type="button" className={`${s.btn} ${s.btnAccent} ${s.btnSmall}`} onClick={copy}>Copy nudge</button>
-          {e.row.email ? (
-            <a className={`${s.btn} ${s.btnGhost} ${s.btnSmall}`} href={mailtoFor(e)}>Open email draft</a>
-          ) : null}
-          <button
-            type="button"
-            className={`${s.btn} ${s.btnQuiet} ${s.btnSmall}`}
-            aria-pressed={contacted}
-            onClick={() => onToggleContacted(id)}
-          >
+          <button type="button" className={`${s.btn} ${s.btnAccent} ${s.btnSmall}`} onClick={copy}>Copy message</button>
+          {e.email ? <a className={`${s.btn} ${s.btnGhost} ${s.btnSmall}`} href={mailtoFor(e)}>Open email draft</a> : null}
+          <button type="button" className={`${s.btn} ${s.btnQuiet} ${s.btnSmall}`} aria-pressed={contacted} onClick={() => onToggleContacted(e.key)}>
             {contacted ? 'Undo contacted' : 'Mark contacted'}
           </button>
         </div>
-        {copiedId === id && <span className={s.copied} role="status">Copied to clipboard</span>}
-        <p className={s.fine}>
-          {e.row.email ? 'Nothing is sent from this page. The email opens in your own mail app.' : 'Nothing is sent from this page. No email in this file.'}
-        </p>
+        {copiedKey === e.key && <span className={s.copied} role="status">Copied to clipboard</span>}
+        <p className={s.fine}>Nothing is sent from this page. The email opens in your own mail app.</p>
+      </section>
+
+      <section className={s.block} aria-label="From the SIS export">
+        <h3 className={s.blockHead}><Glyph kind="sis" />From SIS</h3>
+        {e.sis ? <FactList rows={sisRows} />
+          : sisLoaded ? <p className={s.fine}>Not in the SIS export. Checked email, name + date of birth, and CCID.</p>
+            : <p className={s.fine}>No SIS export loaded. Add SIS export to unlock course + GPA flags.</p>}
+      </section>
+
+      <section className={s.block} aria-label="From the CSU Transfer Planner export">
+        <h3 className={s.blockHead}>
+          <Glyph kind="planner" />From CSU Transfer Planner
+          {e.method && <span className={s.blockNote}>{recordText(e, sisLoaded)}</span>}
+        </h3>
+        {e.planner ? <FactList rows={plannerRows} /> : <p className={s.fine}>No Planner record. Checked email, name + date of birth, and CCID.</p>}
       </section>
     </aside>
   );

@@ -1,6 +1,7 @@
 // Browser-only file parsing. Nothing here makes a network request.
 import * as XLSX from 'xlsx';
 import { matchField } from './schema';
+import { matchPlannerField } from './planner';
 
 export interface ParsedFile {
   headers: string[];
@@ -37,11 +38,11 @@ export function parseCsv(text: string): string[][] {
   return out.filter(r => r.some(cell => cell.trim() !== ''));
 }
 
-/** First row (within the first 15) where at least 3 cells look like known column names. */
+/** First row (within the first 15) where at least 3 cells look like known SIS or Planner column names. */
 function findHeaderRow(rows: string[][]): number {
   const limit = Math.min(rows.length, 15);
   for (let i = 0; i < limit; i++) {
-    const hits = rows[i].filter(cell => matchField(cell)).length;
+    const hits = rows[i].filter(cell => matchField(cell) || matchPlannerField(cell)).length;
     if (hits >= 3) return i;
   }
   return 0; // fall back to the first row; the column mapper lets the counselor fix it

@@ -1,405 +1,438 @@
-// Deterministic flagging rules. No AI, no network. Every threshold lives in rules.json.
+// Five deterministic leak flags. The CSU Transfer Planner export is the only required file: on its
+// own it drives the TSP window, the 6-semester clock and the Not in TSP yet count. The optional SIS
+// export adds the course and GPA flags (Golden Four, pace / GPA) and the enrollment check.
+// No AI, no network, no dollar figures. Every threshold lives in rules.json.
 import RULES from './rules.json';
-import type { StudentRow } from './schema';
+import type { Field, StudentRow } from './schema';
+import { plannerName, tspActive, type MatchMethod, type MatchResult, type PlannerRow } from './planner';
 
-/** Severity of one reason. */
 export type Severity = 'red' | 'yellow';
-/** A student's overall status. "unknown" = not enough data to call them on track. */
-export type Status = 'red' | 'yellow' | 'unknown' | 'green';
+export type Status = 'red' | 'yellow' | 'green';
 
-/** What a flag links the student to: a typed object (a deadline, a course...) in a given state. */
-export type LinkKind = 'deadline' | 'course' | 'requirement' | 'pathway' | 'checkin' | 'support';
-export const LINK_ORDER: LinkKind[] = ['deadline', 'course', 'requirement', 'pathway', 'checkin', 'support'];
-export const LINK_LABEL: Record<LinkKind, string> = {
-  deadline: 'Deadlines', course: 'Courses', requirement: 'Requirements', pathway: 'Pathways', checkin: 'Check-ins', support: 'Support',
+export type LeakKind = 'window' | 'clock' | 'golden' | 'pace' | 'ghost';
+export const LEAK_ORDER: LeakKind[] = ['window', 'clock', 'golden', 'pace', 'ghost'];
+export const LEAK_LABEL: Record<LeakKind, string> = {
+  window: 'TSP window',
+  clock: '6-semester clock',
+  golden: 'Golden Four',
+  pace: 'Pace / GPA',
+  ghost: 'Unmatched / ghost',
 };
 
-export interface Reason {
+export const STATUS_LABEL: Record<Status, string> = { red: 'Urgent', yellow: 'Watch', green: 'On track' };
+const STATUS_RANK: Record<Status, number> = { red: 0, yellow: 1, green: 2 };
+
+export type FactSource = 'SIS' | 'Planner' | 'Rule';
+export interface Fact { source: FactSource; label: string; value: string }
+
+export interface Flag {
+  kind: LeakKind;
   severity: Severity;
-  /** Link type, linked object and its state, e.g. course · "CHEM 1B" · "Failed (F)". */
-  kind: LinkKind;
-  object: string;
-  state: string;
-  /** For the counselor: names the fact, e.g. "Withdrew from MATH 1B". */
-  text: string;
-  /** For the student: one plain sentence used in the draft nudge. */
+  /** Short headline for the queue row. */
+  title: string;
+  /** The facts behind the flag, each tagged with the file it came from. */
+  facts: Fact[];
+  /** One or two sentences for the student, used in the outreach message. */
   ask: string;
-  /** Within a severity, lower ranks first (deadlines before W/F before units...). */
-  rank: number;
+  /** Lower sorts first within the same leak type (e.g. days until a window closes). */
+  urgency: number;
 }
 
-/** "MATH 1B:W", "MATH 1B (W)", "MATH 1B - W", "MATH 1B W" → course + grade. */
-const WF_PATTERN = /^(.*?\S)\s*(?:[:\-–]\s*|\(\s*|\s+)([WF])\s*\)?$/i;
+/** Where a queue row comes from: joined, SIS only, or Planner only. */
+export type Source = 'both' | 'sis' | 'planner';
 
-const RANK = { tsp: 0, deadline: 0, wf: 1, units: 2, gpa: 3, ge: 4, contact: 5, aid: 6, prep: 7, adt: 8 } as const;
-
-/** freshman = first-semester / 0–15-unit student (CSU TSP cohort); transfer = everyone else. */
-export type Cohort = 'freshman' | 'transfer';
-
-export interface Evaluated {
-  row: StudentRow;
+export interface Item {
+  key: string;
+  source: Source;
+  sis?: StudentRow;
+  planner?: PlannerRow;
+  method?: MatchMethod;
+  name: string;
+  firstName: string;
+  studentId: string;
+  email: string;
+  /** Target CSU, display form ("SJSU"), from the Planner first, then the SIS file. */
+  target: string;
+  college: string;
+  flags: Flag[];
   status: Status;
-  reasons: Reason[];
-  /** Core facts this row doesn't have, e.g. ["GPA", "units"]. */
-  missing: string[];
-  /** True when no rule could run at all. */
-  noData: boolean;
-  lastContact: Date | null;
-  daysSinceContact: number | null;
-  targetType: 'UC' | 'CSU' | null;
-  cohort: Cohort;
 }
 
-export const STATUS_LABEL: Record<Status, string> = {
-  red: 'Reach out', yellow: 'Watch', unknown: 'Check file', green: 'On track',
-};
-const ORDER: Record<Status, number> = { red: 0, yellow: 1, unknown: 2, green: 3 };
-
-// ── dates ────────────────────────────────────────────────────────────────────
+// ── dates and terms ──────────────────────────────────────────────────────────
 
 const MONTHS: Record<string, number> = {
-  jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, sept: 8, oct: 9, nov: 10, dec: 11,
+  jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11,
 };
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DAY = 86_400_000;
 
 const utc = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d));
-const valid = (d: Date, y: number, m: number, day: number) =>
-  d.getUTCFullYear() === y && d.getUTCMonth() === m && d.getUTCDate() === day;
 
-/** Accepts 2026-10-02, Oct 2, October 2, 2026, 10/2/2026 and 10/2/26. No year → the as-of year. */
-export function parseDate(raw: string | undefined, asOfYear: number): Date | null {
+/** 2026-10-02, 10/2/2026, 10/2/26 → a UTC date. */
+function parseDate(raw: string | undefined): Date | null {
   const s = (raw ?? '').trim();
-  if (!s) return null;
-
   let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if (m) {
-    const [y, mo, d] = [+m[1], +m[2] - 1, +m[3]];
-    const dt = utc(y, mo, d);
-    return valid(dt, y, mo, d) ? dt : null;
-  }
-
-  m = s.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
-  if (m) {
-    const y = m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : asOfYear;
-    const [mo, d] = [+m[1] - 1, +m[2]];
-    const dt = utc(y, mo, d);
-    return valid(dt, y, mo, d) ? dt : null;
-  }
-
-  m = s.match(/^([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?$/);
-  if (m) {
-    const mo = MONTHS[m[1].toLowerCase().slice(0, m[1].toLowerCase().startsWith('sept') ? 4 : 3)];
-    if (mo === undefined) return null;
-    const y = m[3] ? +m[3] : asOfYear;
-    const d = +m[2];
-    const dt = utc(y, mo, d);
-    return valid(dt, y, mo, d) ? dt : null;
-  }
+  if (m) return utc(+m[1], +m[2] - 1, +m[3]);
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/);
+  if (m) return utc(m[3].length === 2 ? 2000 + +m[3] : +m[3], +m[1] - 1, +m[2]);
   return null;
 }
 
-const DAY = 86_400_000;
-const daysBetween = (from: Date, to: Date) => Math.round((to.getTime() - from.getTime()) / DAY);
+/**
+ * Term → semester index (spring = year*2, fall = year*2+1; summer counts toward fall, winter
+ * toward spring). Accepts "Fall 2025", "FA25", "2025FA", "Spring '26", "Aug 2025", 2025-08-25.
+ */
+export function parseTerm(raw: string | undefined): number | null {
+  const s = (raw ?? '').trim();
+  if (!s) return null;
+  const SEASON: Record<string, 'Spring' | 'Summer' | 'Fall' | 'Winter'> = {
+    fall: 'Fall', fa: 'Fall', f: 'Fall', autumn: 'Fall', spring: 'Spring', sp: 'Spring', spr: 'Spring', s: 'Spring',
+    summer: 'Summer', su: 'Summer', sum: 'Summer', winter: 'Winter', wi: 'Winter', win: 'Winter',
+  };
+  const yr = (y: string) => (y.length === 2 ? 2000 + +y : +y);
+  let season: string | undefined;
+  let year: number | undefined;
 
-/** The fixed date the bundled sample was written against (keeps the demo's results stable). */
-export const SAMPLE_AS_OF = parseDate(RULES.asOfDate, 2026)!;
+  let m = s.match(/^([a-z]+)\.?\s*'?(\d{4}|\d{2})$/i);
+  if (m && SEASON[m[1].toLowerCase()]) { season = SEASON[m[1].toLowerCase()]; year = yr(m[2]); }
+  if (!season && (m = s.match(/^(\d{4})\s*([a-z]+)$/i)) && SEASON[m[2].toLowerCase()]) { season = SEASON[m[2].toLowerCase()]; year = +m[1]; }
+  if (!season && (m = s.match(/^([a-z]{3,9})\.?\s+(\d{4})$/i))) {
+    const mo = MONTHS[m[1].toLowerCase().slice(0, 3)];
+    if (mo !== undefined) { season = mo >= 7 ? 'Fall' : mo <= 4 ? 'Spring' : 'Summer'; year = +m[2]; }
+  }
+  if (!season) {
+    const d = parseDate(s);
+    if (d) { const mo = d.getUTCMonth(); season = mo >= 7 ? 'Fall' : mo <= 4 ? 'Spring' : 'Summer'; year = d.getUTCFullYear(); }
+  }
+  if (!season || !year || year < 1990 || year > 2100) return null;
+  return season === 'Fall' || season === 'Summer' ? year * 2 + 1 : year * 2;
+}
 
-/** Today's date at midnight UTC, for real exports. */
+export const termLabel = (idx: number) => `${idx % 2 ? 'Fall' : 'Spring'} ${Math.floor(idx / 2)}`;
+
+/** The semester a date falls in (Aug–Dec fall; otherwise spring). */
+const semesterOf = (d: Date) => d.getUTCFullYear() * 2 + (d.getUTCMonth() >= 7 ? 1 : 0);
+
+/** The fixed date the bundled sample was written against (keeps the demo stable). */
+export const SAMPLE_AS_OF = parseDate(RULES.sampleAsOf)!;
+
 export function todayUtc(): Date {
   const n = new Date();
-  return new Date(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()));
+  return utc(n.getFullYear(), n.getMonth(), n.getDate());
 }
+
+export const fmtDate = (d: Date) => `${MONTH_NAMES[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+const fmtMonthDay = (d: Date) => `${MONTH_NAMES[d.getUTCMonth()]} ${d.getUTCDate()}`;
 
 // ── field helpers ────────────────────────────────────────────────────────────
 
-const has = (v: string | undefined) => v !== undefined && v.trim() !== '';
-const yn = (v: string | undefined): boolean | null => {
-  if (!has(v)) return null;
-  const t = v!.trim().toUpperCase();
-  if (t === 'Y' || t === 'YES' || t === 'TRUE') return true;
-  if (t === 'N' || t === 'NO' || t === 'FALSE') return false;
-  return null;
-};
 const num = (v: string | undefined): number | null => {
-  if (!has(v)) return null;
-  const n = Number(v!.replace(/[^0-9.\-]/g, ''));
-  return Number.isFinite(n) ? n : null;
+  const n = Number((v ?? '').replace(/[^0-9.\-]/g, ''));
+  return (v ?? '').trim() !== '' && Number.isFinite(n) ? n : null;
 };
-const list = (v: string | undefined) => (v ?? '').split(/[;|]/).map(x => x.trim()).filter(Boolean);
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
-const fmt1 = (n: number) => (Math.round(n * 100) / 100).toString();
-const joinAnd = (xs: string[]) =>
-  xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
+const fmtUnits = (n: number) => String(Math.round(n * 10) / 10);
 
-function inferTargetType(row: StudentRow): 'UC' | 'CSU' | null {
-  const t = (row.target_type ?? '').trim().toUpperCase();
-  if (t === 'UC') return 'UC';
-  if (t === 'CSU') return 'CSU';
-  const c = (row.target_campus ?? '').trim();
-  if (/^UC\b|^UCLA$|^UCSD$|university of california/i.test(c)) return 'UC';
-  if (/\bCSU\b|cal state|california state|\bstate\b|^SJSU$|^SDSU$|cal poly/i.test(c)) return 'CSU';
-  return null;
+/** AA-T / AS-T / ADT / "for Transfer" in the Major / ADT column. */
+export const isAdt = (major: string | undefined) => /\b(aa-?t|as-?t|adt)\b|for transfer/i.test(major ?? '');
+
+type ReqState = 'done' | 'ip' | 'missing';
+/** A2 / B4 status cell → done, in progress, or not done. Blank counts as not started. */
+function reqState(v: string | undefined): ReqState {
+  const t = (v ?? '').trim().toLowerCase();
+  if (/in\s*-?\s*progress|^ip$|enrolled|current|registered/.test(t)) return 'ip';
+  if (/^(complete|completed|met|done|satisfied|cleared|yes|y|pass|passed|p|cr|credit|ap|[abc][+-]?)$/.test(t)) return 'done';
+  return 'missing';
+}
+const reqText = (v: string | undefined) => {
+  const t = (v ?? '').trim();
+  if (!t) return 'Blank (not started)';
+  if (/^w$/i.test(t)) return 'W (withdrew)';
+  if (/^(f|np|nc|d)$/i.test(t)) return `${t.toUpperCase()} (not passed)`;
+  return t;
+};
+
+/** Campus names → a comparable key and a short display name. "San José State University" → SJSU. */
+const CAMPUS_SHORT: Record<string, string> = {
+  sjsu: 'sanjose', sfsu: 'sanfrancisco', sfstate: 'sanfrancisco', sdsu: 'sandiego', csueb: 'eastbay', csuf: 'fullerton',
+  csulb: 'longbeach', csun: 'northridge', csus: 'sacramento', sacstate: 'sacramento', calpolyslo: 'sanluisobispo', cpp: 'pomona',
+  csumb: 'montereybay', csustan: 'stanislaus',
+};
+const CAMPUS_DISPLAY: Record<string, string> = {
+  sanjose: 'SJSU', sanfrancisco: 'SF State', eastbay: 'CSU East Bay', sacramento: 'Sacramento State',
+  montereybay: 'CSU Monterey Bay', stanislaus: 'Stanislaus State', sandiego: 'SDSU', longbeach: 'CSULB',
+  fullerton: 'CSUF', northridge: 'CSUN', chico: 'Chico State', fresno: 'Fresno State',
+  sanluisobispo: 'Cal Poly SLO', pomona: 'Cal Poly Pomona',
+};
+export function campusKey(v: string): string {
+  const raw = v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z ]/g, ' ');
+  const flat = raw.replace(/\s+/g, '');
+  if (CAMPUS_SHORT[flat]) return CAMPUS_SHORT[flat];
+  return raw.split(/\s+/).filter(w => w && !['california', 'state', 'university', 'csu', 'cal', 'the', 'at', 'of', 'campus'].includes(w)).join('');
+}
+export const campusDisplay = (v: string) => (v.trim() ? CAMPUS_DISPLAY[campusKey(v)] ?? v.trim() : '');
+
+/** TSP sign-up window for a campus in a given year. SJSU closes Oct 31; other CSUs Nov 30. */
+function tspWindow(target: string, year: number) {
+  const key = target ? campusKey(target) : '';
+  const closes = (RULES.tspWindow.closesByCampus as Record<string, string>)[key] ?? RULES.tspWindow.closesDefault;
+  const [om, od] = RULES.tspWindow.opens.split('-').map(Number);
+  const [cm, cd] = closes.split('-').map(Number);
+  return { open: utc(year, om - 1, od), close: utc(year, cm - 1, cd) };
 }
 
-/** TAG is offered only at some UC campuses (not UC Berkeley, UCLA or UC San Diego). */
-function campusOffersTag(campus: string | undefined): boolean {
-  const c = (campus ?? '').toLowerCase();
-  return RULES.tagCampusKeywords.some(k => c.includes(k));
-}
+// ── evaluation ───────────────────────────────────────────────────────────────
 
-// ── rules ────────────────────────────────────────────────────────────────────
+interface Ctx { asOf: Date; cur: number; plannerLoaded: boolean; sisLoaded: boolean; mapped: Set<Field>; college: string }
 
-export function evaluate(row: StudentRow, asOf: Date = todayUtc()): Evaluated {
-  const reasons: Reason[] = [];
-  const missing: string[] = [];
-  let ran = 0;
-  const targetType = inferTargetType(row);
-  const asOfYear = asOf.getUTCFullYear();
-  const push = (r: Reason) => reasons.push(r);
+function evaluate(ctx: Ctx, sis: StudentRow | undefined, p: PlannerRow | undefined, method?: MatchMethod): Item {
+  const flags: Flag[] = [];
+  const active = tspActive(p?.tsp_status) === true;
+  const units = num(sis?.units);
+  const gpa = num(sis?.gpa);
+  const adt = isAdt(sis?.major);
+  const targetRaw = p?.csu_university || sis?.target_campus || '';
+  const target = campusDisplay(targetRaw);
+  const where = target || 'a CSU';
 
-  // Cohort: the file says first-time freshman, or (no such column) the student has few units and
-  // has not applied to transfer yet. Freshmen skip transfer-only rules (60 units, Cal-GETC, app deadlines).
-  const unitsDone = num(row.cc_units_completed);
-  const inProg = num(row.units_in_progress);
-  const totalUnits = unitsDone === null && inProg === null ? null : (unitsDone ?? 0) + (inProg ?? 0);
-  const ftf = yn(row.first_time_freshman);
-  const appliedAny = yn(row.applied_csu) === true || yn(row.applied_uc) === true;
-  const cohort: Cohort =
-    ftf === true || (ftf === null && totalUnits !== null && totalUnits <= RULES.freshmanMaxUnits && !appliedAny)
-      ? 'freshman'
-      : 'transfer';
-  const transfer = cohort === 'transfer';
+  const startIdx = parseTerm(p?.expected_cc_start) ?? parseTerm(p?.tsp_enrollment_date);
+  const startSrc = p?.expected_cc_start ? 'Expected CC Start' : 'TSP Enrollment Date';
+  const limitIdx = startIdx !== null ? startIdx + RULES.clockSemesters : null;
+  const termsLeft = limitIdx !== null ? limitIdx - ctx.cur : null;
+  const semesterNo = startIdx !== null ? ctx.cur - startIdx + 1 : null;
+  const finalYear = termsLeft !== null && termsLeft <= RULES.clockFinalYearSemesters;
+  const unitsShort = units !== null ? Math.max(0, RULES.transferUnits - units) : null;
 
-  // W / F courses (also feeds rule 1)
-  const wf: { course: string; grade: 'W' | 'F' }[] = [];
-  const unreadWf: string[] = [];
-  for (const item of list(row.courses_failed_withdrawn)) {
-    const m = item.match(WF_PATTERN);
-    if (m) wf.push({ course: m[1].trim(), grade: m[2].toUpperCase() as 'W' | 'F' });
-    else unreadWf.push(item);
-  }
+  const sisUnits: Fact[] = units !== null ? [{ source: 'SIS', label: 'Completed units', value: fmtUnits(units) }] : [];
+  const tspFact: Fact = p
+    ? { source: 'Planner', label: 'Current TSP Status', value: p.tsp_status || 'Blank' }
+    : { source: 'Planner', label: 'Record', value: 'Not in the Planner export' };
 
-  // 1. Cal-GETC gap (transfer students only; not expected yet for freshmen)
-  if (transfer && has(row.calgetc_areas_complete)) {
-    ran++;
-    const done = new Set(list(row.calgetc_areas_complete).map(a => a.toUpperCase()));
-    const gaps = RULES.geRequiredAreas.filter(a => !done.has(a.toUpperCase()));
-    if (gaps.length) {
-      push({
-        severity: wf.length ? 'red' : 'yellow', rank: RANK.ge,
-        kind: 'requirement', object: `Cal-GETC ${gaps.join(', ')}`, state: `${plural(gaps.length, 'area')} open`,
-        text: `Missing Cal-GETC ${gaps.join(', ')}`,
-        ask: `You still need Cal-GETC ${gaps.length === 1 ? 'area' : 'areas'} ${joinAnd(gaps)}, and we want to make sure they fit your plan.`,
+  // 1 · TSP Window Cliff: no active TSP record while the student still fits the freshman unit window.
+  // Planner file only (no SIS units): a Planner record that isn't active is enough.
+  const tspEligible = units !== null ? units <= RULES.tspEligibleMaxUnits : !!p;
+  if (ctx.plannerLoaded && (sis || p) && !active && tspEligible) {
+    const year = ctx.asOf.getUTCFullYear();
+    const { open, close } = tspWindow(targetRaw, year);
+    const label = `${target || 'Most CSUs'}: ${fmtMonthDay(open)} – ${fmtMonthDay(close)}`;
+    const facts: Fact[] = [...sisUnits, tspFact, { source: 'Rule', label: 'Sign-up window', value: label }];
+    // In the Planner but not active (e.g. Withdrawn) reads differently from no record at all.
+    const status = p ? `your CSU Transfer Planner shows your TSP status as ${(p.tsp_status || 'not active').toLowerCase()}` : "we don't see you in the CSU Transfer Planner yet";
+    if (ctx.asOf >= open && ctx.asOf <= close) {
+      const days = Math.round((close.getTime() - ctx.asOf.getTime()) / DAY);
+      flags.push({
+        kind: 'window', severity: 'red', urgency: days, facts,
+        title: days === 0 ? 'TSP sign-up closes today' : `TSP sign-up closes in ${plural(days, 'day')}`,
+        ask: `The CSU Transfer Success Pathway sign-up for ${where} closes ${fmtMonthDay(close)}, and ${status}. It's free, takes about 10 minutes, and we can walk through it with you to see if it fits your plan.`,
       });
-    }
-  } else if (transfer) missing.push('Cal-GETC areas');
-
-  // 2. Units (transfer students only; freshmen are measured against the TSP window instead)
-  if (!transfer) { if (totalUnits !== null) ran++; else missing.push('units'); }
-  else if (totalUnits !== null) {
-    ran++;
-    const total = totalUnits;
-    const short = RULES.unitsTarget - total;
-    if (short > 0) {
-      push({
-        severity: short > RULES.unitsShortRedOver ? 'red' : 'yellow', rank: RANK.units,
-        kind: 'requirement', object: `${RULES.unitsTarget} transferable units`, state: `${fmt1(total)} done, ${fmt1(short)} short`,
-        text: `${fmt1(total)} units completed or in progress, ${fmt1(short)} short of ${RULES.unitsTarget}`,
-        ask: `You have ${fmt1(total)} units done or in progress, and transfer usually needs ${RULES.unitsTarget}. Let's map out the rest.`,
+    } else if (ctx.asOf > close) {
+      flags.push({
+        kind: 'window', severity: 'red', urgency: 500, facts,
+        title: `TSP window closed ${fmtMonthDay(close)}`,
+        ask: `The CSU Transfer Success Pathway sign-up for ${where} closed ${fmtMonthDay(close)}, and ${status}. Let's look at what options are still open for your CSU transfer.`,
       });
-    }
-  } else missing.push('units');
-
-  // 3. GPA
-  const gpa = num(row.cum_gpa);
-  if (gpa === null) { if (transfer) missing.push('GPA'); }
-  else if (!targetType) { if (transfer) missing.push('UC or CSU target'); }
-  else {
-    ran++;
-    const floor = targetType === 'UC' ? RULES.gpaFloorUC : RULES.gpaFloorCSU;
-    if (gpa < floor) {
-      push({
-        severity: 'red', rank: RANK.gpa,
-        kind: 'requirement', object: `${targetType} GPA minimum ${floor.toFixed(1)}`, state: `GPA ${fmt1(gpa)}, below`,
-        text: `GPA ${fmt1(gpa)}, below the ${targetType} minimum of ${floor.toFixed(1)}`,
-        ask: `Your GPA is below the ${targetType} transfer minimum, and we'd like to talk through options.`,
-      });
-    } else if (gpa <= floor + RULES.gpaWarnMargin + 1e-9) {
-      push({
-        severity: 'yellow', rank: RANK.gpa,
-        kind: 'requirement', object: `${targetType} GPA minimum ${floor.toFixed(1)}`, state: `GPA ${fmt1(gpa)}, close`,
-        text: `GPA ${fmt1(gpa)}, within ${RULES.gpaWarnMargin} of the ${targetType} minimum of ${floor.toFixed(1)}`,
-        ask: `Your GPA is close to the ${targetType} transfer minimum, so this term's grades matter.`,
-      });
-    }
-  }
-
-  // 4. W or F — a present-but-blank column means "none", so the rule still counts as run.
-  if (row.courses_failed_withdrawn !== undefined) {
-    ran++;
-    for (const x of wf) {
-      push(x.grade === 'W'
-        ? { severity: 'red', rank: RANK.wf, kind: 'course', object: x.course, state: 'Withdrew (W)', text: `Withdrew from ${x.course}`, ask: `We saw a W in ${x.course} and want to check how it affects your transfer plan.` }
-        : { severity: 'red', rank: RANK.wf, kind: 'course', object: x.course, state: 'Failed (F)', text: `Failed ${x.course}`, ask: `We saw ${x.course} didn't go as planned and want to help you adjust your transfer plan.` });
-    }
-    // Never silently drop a W/F entry we can't read: surface it for a human to check.
-    for (const item of unreadWf) {
-      push({
-        severity: 'yellow', rank: RANK.wf,
-        kind: 'course', object: item, state: 'Unreadable entry',
-        text: `Couldn't read "${item}" in failed / withdrawn courses`,
-        ask: 'We want to double-check one of your courses with you.',
-      });
-    }
-  }
-
-  // 5. Deadlines — only when the matching applied/filed field is N
-  const soon = RULES.deadlineSoonDays;
-  const until = (iso: string) => daysBetween(asOf, parseDate(iso, asOfYear)!);
-  if (transfer && targetType === 'UC') {
-    const appliedUc = yn(row.applied_uc);
-    if (appliedUc !== null) {
-      ran++;
-      if (appliedUc === false) {
-        const d = until(RULES.deadlines.uc_app);
-        if (d < 0) push({ severity: 'red', rank: RANK.deadline, kind: 'deadline', object: 'UC application', state: 'Passed, not applied', text: 'UC application deadline passed, not applied', ask: "The UC application deadline has passed and we don't see an application from you. Let's talk about your options." });
-        else if (d <= soon) push({ severity: 'yellow', rank: RANK.deadline, kind: 'deadline', object: 'UC application', state: `Due in ${plural(d, 'day')}`, text: `UC application due in ${plural(d, 'day')}, not applied`, ask: `Your UC application is due in ${plural(d, 'day')}.` });
-      }
-    }
-    // TAG: only for campuses that offer it.
-    const tag = yn(row.tag_filed);
-    if (tag !== null && campusOffersTag(row.target_campus)) {
-      ran++;
-      if (tag === false) {
-        const d = until(RULES.deadlines.uc_tag);
-        if (d < 0) push({ severity: 'yellow', rank: RANK.deadline, kind: 'deadline', object: 'UC TAG', state: 'Passed, not filed', text: 'TAG deadline passed, not filed', ask: "The TAG deadline for this year has passed and we don't see one on file. Let's plan your next step." });
-        else if (d <= soon) push({ severity: 'yellow', rank: RANK.deadline, kind: 'deadline', object: 'UC TAG', state: `Due in ${plural(d, 'day')}`, text: `TAG due in ${plural(d, 'day')}, not filed`, ask: `Your TAG is due in ${plural(d, 'day')}.` });
-      }
-    }
-  } else if (transfer && targetType === 'CSU') {
-    const appliedCsu = yn(row.applied_csu);
-    if (appliedCsu !== null) {
-      ran++;
-      if (appliedCsu === false) {
-        const d = until(RULES.deadlines.csu_app);
-        if (d < 0) push({ severity: 'red', rank: RANK.deadline, kind: 'deadline', object: 'CSU application', state: 'Passed, not applied', text: 'CSU application deadline passed, not applied', ask: "The CSU application deadline has passed and we don't see an application from you. Let's talk about your options." });
-        else if (d <= soon) push({ severity: 'yellow', rank: RANK.deadline, kind: 'deadline', object: 'CSU application', state: `Due in ${plural(d, 'day')}`, text: `CSU application due in ${plural(d, 'day')}, not applied`, ask: `Your CSU application is due in ${plural(d, 'day')}.` });
-      }
-    }
-  }
-
-  // 5b. Supplemental application — only if the file has the column.
-  const supp = yn(row.supplemental_submitted);
-  if (supp !== null) {
-    ran++;
-    if (supp === false) {
-      if (targetType === 'UC') {
-        const d = until(RULES.deadlines.uc_supplemental);
-        if (d < 0) push({ severity: 'red', rank: RANK.deadline, kind: 'deadline', object: 'Supplemental application', state: 'Passed, not submitted', text: 'Supplemental deadline passed, not submitted', ask: "The supplemental deadline has passed and we don't see yours. Let's check what you can still do." });
-        else if (d <= soon) push({ severity: 'yellow', rank: RANK.deadline, kind: 'deadline', object: 'Supplemental application', state: `Due in ${plural(d, 'day')}`, text: `Supplemental due in ${plural(d, 'day')}, not submitted`, ask: `Your supplemental application is due in ${plural(d, 'day')}.` });
-        else push({ severity: 'yellow', rank: RANK.deadline, kind: 'deadline', object: 'Supplemental application', state: 'Not submitted', text: 'Supplemental application not submitted', ask: "We don't see your supplemental application yet." });
-      } else {
-        push({ severity: 'yellow', rank: RANK.deadline, kind: 'deadline', object: 'Supplemental application', state: 'Not submitted', text: 'Supplemental application not submitted', ask: "We don't see your supplemental application yet." });
-      }
-    }
-  }
-
-  // 5c. CSU Transfer Success Pathway (freshmen only). Thresholds are placeholders in rules.json.
-  if (!transfer) {
-    const tsp = yn(row.tsp_signed_up);
-    if (tsp === null) missing.push('TSP signup');
-    else {
-      ran++;
-      if (tsp === false) {
-        const left = totalUnits === null ? null : RULES.tspUnitWindow - totalUnits;
-        const urgent = left !== null && left <= RULES.tspUrgentUnitsLeft;
-        const closed = left !== null && left <= 0;
-        push({
-          severity: urgent ? 'red' : 'yellow', rank: RANK.tsp,
-          kind: 'pathway', object: 'CSU Transfer Success Pathway',
-          state: closed
-            ? `Not signed up, ${fmt1(totalUnits!)} units`
-            : urgent ? `Not signed up, ${fmt1(left!)} ${left === 1 ? 'unit' : 'units'} left` : 'Not signed up',
-          text: closed
-            ? `Not signed up for CSU TSP, at ${fmt1(totalUnits!)} units (window is ${RULES.tspUnitWindow})`
-            : urgent
-              ? `Not signed up for CSU TSP, ${fmt1(left!)} ${left === 1 ? 'unit' : 'units'} left in the ${RULES.tspUnitWindow}-unit window`
-              : 'Not signed up for CSU TSP',
-          ask: closed
-            ? "We want to check with you about the CSU Transfer Success Pathway and whether signing up is still an option."
-            : 'You can sign up for the CSU Transfer Success Pathway, which can lock in your path to a CSU early. We want to help you sign up soon.',
+    } else {
+      const days = Math.round((open.getTime() - ctx.asOf.getTime()) / DAY);
+      if (days <= RULES.tspWindow.preOpenWarnDays) {
+        flags.push({
+          kind: 'window', severity: 'yellow', urgency: days, facts,
+          title: `TSP sign-up opens ${fmtMonthDay(open)}`,
+          ask: `The CSU Transfer Success Pathway sign-up for ${where} opens ${fmtMonthDay(open)}. We'd like to help you get set up in the CSU Transfer Planner before it closes ${fmtMonthDay(close)}.`,
         });
       }
     }
-    const workshop = yn(row.tsp_workshop);
-    if (workshop !== null) {
-      ran++;
-      if (workshop === false && tsp !== true) {
-        push({ severity: 'yellow', rank: RANK.tsp, kind: 'pathway', object: 'TSP workshop', state: 'Not attended', text: 'Has not attended a TSP workshop', ask: 'We have a short CSU Transfer Success Pathway workshop coming up and want to save you a seat.' });
+  }
+
+  // 2 · 6-Semester Clock: active TSP, in the final year (or past it), still short of 60 units.
+  // Planner file only: units are unknown, so the final year is a yellow watch; past the limit stays red.
+  let clockFired = false;
+  if (active && startIdx !== null && termsLeft !== null && limitIdx !== null && (unitsShort === null || unitsShort > 0)) {
+    const perTerm = unitsShort !== null && termsLeft > 0 ? unitsShort / termsLeft : null;
+    const behind = termsLeft <= 0 || (finalYear && (perTerm === null || perTerm > RULES.fullTimeUnitsPerTerm));
+    if (behind) {
+      clockFired = true;
+      const watchOnly = units === null && termsLeft > 0;
+      const facts: Fact[] = [
+        { source: 'Planner', label: startSrc, value: (p?.expected_cc_start || p?.tsp_enrollment_date) ?? '' },
+        { source: 'Rule', label: 'Transfer by', value: `${termLabel(limitIdx)} (${RULES.clockSemesters} semesters)` },
+        ...sisUnits,
+      ];
+      if (perTerm !== null) facts.push({ source: 'Rule', label: 'Needed per term', value: `${fmtUnits(perTerm)} units` });
+      if (watchOnly) facts.push({ source: 'Rule', label: 'Completed units', value: 'Add the SIS export to check' });
+      flags.push({
+        kind: 'clock', severity: watchOnly ? 'yellow' : 'red', urgency: termsLeft, facts,
+        title: termsLeft <= 0
+          ? `Past the 6-semester limit (${termLabel(limitIdx)})`
+          : `Semester ${semesterNo} of 6 · ${units !== null ? `${fmtUnits(units)} of 60 units` : 'final year'}`,
+        ask: termsLeft <= 0
+          ? `Your TSP plan for ${where} counted on transferring by ${termLabel(limitIdx)}. Let's sit down and map the fastest way to finish your transfer units.`
+          : `Your TSP plan for ${where} counts on transferring by ${termLabel(limitIdx)}. You have ${plural(termsLeft, 'semester')} left${units !== null ? ` and ${fmtUnits(unitsShort!)} units to go` : ''}, so let's map each remaining term together.`,
+      });
+    }
+  }
+
+  // 3 · Golden Four gate: A2 English or B4 Math not done for a transfer-track student.
+  const track = active || adt || (units !== null && units >= RULES.transferTrackUnits);
+  const gate = (units !== null && units >= RULES.goldenFourGateUnits) || (active && finalYear);
+  if (sis && track && gate) {
+    const missing: { code: string; name: string; raw?: string }[] = [];
+    if (ctx.mapped.has('a2_status') && reqState(sis.a2_status) === 'missing') missing.push({ code: 'A2', name: 'English composition', raw: sis.a2_status });
+    if (ctx.mapped.has('b4_status') && reqState(sis.b4_status) === 'missing') missing.push({ code: 'B4', name: 'math', raw: sis.b4_status });
+    if (missing.length) {
+      flags.push({
+        kind: 'golden', severity: 'red', urgency: -(units ?? 0),
+        title: `${missing.map(x => `${x.code} ${x.code === 'A2' ? 'English' : 'Math'}`).join(' + ')} not done`,
+        facts: [
+          ...missing.map(x => ({ source: 'SIS' as const, label: `${x.code} ${x.code === 'A2' ? 'English' : 'Math'} status`, value: reqText(x.raw) })),
+          ...sisUnits,
+          { source: 'Rule', label: 'Why it matters', value: 'CSU transfer requires A2 and B4' },
+        ],
+        ask: `CSU transfer requires ${missing.map(x => `${x.name} (${x.code})`).join(' and ')} to be complete, and ${missing.length === 1 ? 'it isn\u2019t' : 'they aren\u2019t'} on your record yet. Let's get ${missing.length === 1 ? 'it' : 'them'} into your next schedule.`,
+      });
+    }
+  }
+
+  // 4 · Silent pace / GPA drop.
+  if (active && !clockFired && units !== null && unitsShort! > 0) {
+    const goalIdx = parseTerm(p?.expected_transfer) ?? limitIdx;
+    if (goalIdx !== null) {
+      const left = goalIdx - ctx.cur;
+      const perTerm = left > 0 ? unitsShort! / left : null;
+      if (perTerm === null || perTerm > RULES.fullTimeUnitsPerTerm) {
+        flags.push({
+          kind: 'pace', severity: 'yellow', urgency: perTerm === null ? 0 : 100 - perTerm,
+          title: perTerm === null ? `Expected transfer ${termLabel(goalIdx)} has passed` : `Needs ${fmtUnits(perTerm)} units a term to transfer ${termLabel(goalIdx)}`,
+          facts: [
+            ...sisUnits,
+            { source: 'Planner', label: p?.expected_transfer ? 'Expected Transfer Date' : 'Clock limit', value: p?.expected_transfer || termLabel(goalIdx) },
+            { source: 'Rule', label: 'Full-time load', value: `${RULES.fullTimeUnitsPerTerm} units a term` },
+          ],
+          ask: perTerm === null
+            ? `Your CSU Transfer Planner still shows a ${termLabel(goalIdx)} transfer, and you have ${fmtUnits(unitsShort!)} units to go. Let's update your plan together.`
+            : `To transfer in ${termLabel(goalIdx)} you'd need about ${fmtUnits(perTerm)} units a term from here. Let's look at your plan, including summer or winter classes, so the date still works.`,
+        });
       }
     }
   }
+  if (sis && gpa !== null && (active || track) && gpa < RULES.gpaFloorCSU + RULES.gpaWarnMargin) {
+    flags.push({
+      kind: 'pace', severity: 'yellow', urgency: gpa,
+      title: gpa < RULES.gpaFloorCSU ? `GPA ${gpa.toFixed(2)}, below the CSU 2.0 minimum` : `GPA ${gpa.toFixed(2)}, close to the CSU 2.0 minimum`,
+      facts: [{ source: 'SIS', label: 'GPA', value: gpa.toFixed(2) }, { source: 'Rule', label: 'CSU minimum', value: RULES.gpaFloorCSU.toFixed(1) }],
+      ask: `We'd like to check in on how your classes are going this term. Tutoring and other support are open to you, and we can plan your next steps together.`,
+    });
+  }
 
-  // 6. No counselor contact
-  const lastContact = parseDate(row.last_contact, asOfYear);
-  let daysSinceContact: number | null = null;
-  if (lastContact) {
-    ran++;
-    daysSinceContact = daysBetween(lastContact, asOf);
-    const ask = "It's been a while since we last met, and we want to make sure your transfer plan is on track.";
-    if (daysSinceContact > RULES.noContactRedDays) {
-      push({ severity: 'red', rank: RANK.contact, kind: 'checkin', object: 'Counselor check-in', state: `${daysSinceContact} days ago`, text: `No counselor contact in ${daysSinceContact} days`, ask });
-    } else if (daysSinceContact > RULES.noContactYellowDays) {
-      push({ severity: 'yellow', rank: RANK.contact, kind: 'checkin', object: 'Counselor check-in', state: `${daysSinceContact} days ago`, text: `No counselor contact in ${daysSinceContact} days`, ask });
+  // 5 · Unmatched / ghost record. Needs the SIS file: without it every row is a Planner row.
+  if (!sis && p && ctx.sisLoaded) {
+    flags.push({
+      kind: 'ghost', severity: 'yellow', urgency: active ? 0 : 1,
+      title: 'In the CSU Planner, not in the SIS export',
+      facts: [tspFact, { source: 'Planner', label: 'CSU University', value: p.csu_university || 'Blank' }, { source: 'Rule', label: 'Join', value: 'No SIS row by email, name + date of birth, or CCID' }],
+      ask: `You're in the CSU Transfer Planner${target ? ` for ${target}` : ''}, but we can't find you in our current student records. Are you still taking classes with us? We want to make sure your transfer plan stays on track.`,
+    });
+  } else if (sis && p) {
+    const last = parseTerm(sis.last_term);
+    if (last !== null && last < ctx.cur) {
+      flags.push({
+        kind: 'ghost', severity: 'yellow', urgency: last,
+        title: `Not enrolled since ${termLabel(last)}`,
+        facts: [{ source: 'SIS', label: 'Last Enrolled Term', value: sis.last_term ?? '' }, tspFact, { source: 'Rule', label: 'Current term', value: termLabel(ctx.cur) }],
+        ask: `We noticed you haven't enrolled since ${termLabel(last)}. Your CSU Transfer Planner record${target ? ` for ${target}` : ''} is still open. Is anything getting in the way? We can help with next steps.`,
+      });
     }
-  } else missing.push('last counselor contact');
-
-  // 6b. Financial aid file — only if the file has the column.
-  const aid = yn(row.finaid_complete);
-  if (aid !== null) {
-    ran++;
-    if (aid === false) push({ severity: 'yellow', rank: RANK.aid, kind: 'support', object: 'Financial aid file', state: 'Incomplete', text: 'Financial aid file incomplete', ask: 'Your financial aid file looks incomplete, and we can help you sort out what is missing.' });
+  } else if (sis && !p && ctx.plannerLoaded && adt && !flags.some(f => f.kind === 'window')) {
+    flags.push({
+      kind: 'ghost', severity: 'yellow', urgency: -(units ?? 0),
+      title: 'ADT student, no CSU Planner record',
+      facts: [{ source: 'SIS', label: 'Major / ADT', value: sis.major ?? '' }, ...sisUnits, tspFact],
+      ask: `You're working toward ${sis.major ? `an ${sis.major}` : 'an Associate Degree for Transfer'}. A CSU Transfer Planner account lets you track your progress toward CSU transfer, and we can set it up with you in about 10 minutes.`,
+    });
   }
 
-  // 7. Major prep
-  // Major prep is a transfer-stage check; first-semester freshmen haven't started it yet.
-  const prep = transfer ? yn(row.major_prep_complete) : null;
-  if (prep !== null) {
-    ran++;
-    if (prep === false) push({ severity: 'yellow', rank: RANK.prep, kind: 'requirement', object: 'Major prep', state: 'Incomplete', text: 'Major prep incomplete', ask: 'You still have major prep courses to finish for your target school.' });
-  }
+  flags.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'red' ? -1 : 1) || LEAK_ORDER.indexOf(a.kind) - LEAK_ORDER.indexOf(b.kind) || a.urgency - b.urgency);
+  const status: Status = flags.some(f => f.severity === 'red') ? 'red' : flags.length ? 'yellow' : 'green';
 
-  // 8. Course not on the ADT list
-  if (has(row.courses_in_progress)) {
-    ran++;
-    for (const c of list(row.courses_in_progress)) {
-      if (/not on adt list/i.test(c)) {
-        const course = c.replace(/\(.*?\)/g, '').replace(/not on adt list/i, '').replace(/[-–,:]+\s*$/, '').trim() || c;
-        push({ severity: 'yellow', rank: RANK.adt, kind: 'course', object: course, state: 'Not on ADT list', text: `Enrolled in ${course}, not on ADT list`, ask: `${course} doesn't count toward your ADT, so let's check your schedule.` });
-      }
-    }
-  }
-
-  reasons.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'red' ? -1 : 1) || a.rank - b.rank);
-
-  // Unknown is not on track: with no flags but missing core facts, say "Check file".
-  const status: Status = reasons.some(r => r.severity === 'red')
-    ? 'red'
-    : reasons.length ? 'yellow' : missing.length ? 'unknown' : 'green';
-
-  return { row, status, reasons, missing, noData: ran === 0, lastContact, daysSinceContact, targetType, cohort };
+  const name = sis?.name || (p ? plannerName(p) : '') || 'Unnamed student';
+  return {
+    key: sis ? `s${sis._row}` : `p${p!._row}`,
+    source: sis && p ? 'both' : sis ? 'sis' : 'planner',
+    sis, planner: p, method,
+    name,
+    firstName: (sis?.first_name || p?.first_name || name.split(/\s+/)[0] || '').trim(),
+    studentId: sis?.student_id || p?.ccid || '',
+    email: sis?.email || p?.email || '',
+    target,
+    college: p?.primary_cc || ctx.college,
+    flags,
+    status,
+  };
 }
 
-export function evaluateAll(rows: StudentRow[], asOf: Date = todayUtc()): Evaluated[] {
-  return rows
-    .map(r => evaluate(r, asOf))
-    .sort((a, b) =>
-      ORDER[a.status] - ORDER[b.status] ||
-      reasonsWeight(b) - reasonsWeight(a) ||
-      (a.row.name ?? '').localeCompare(b.row.name ?? ''),
-    );
+/** Every SIS row plus every Planner-only row, most urgent first. */
+export function evaluateAll(
+  sis: StudentRow[],
+  plannerRows: PlannerRow[] | null,
+  match: MatchResult | null,
+  mapped: Set<Field>,
+  asOf: Date,
+): Item[] {
+  // The college name for sign-offs: the Planner's most common Primary Community College.
+  const cc = new Map<string, number>();
+  for (const p of plannerRows ?? []) if (p.primary_cc) cc.set(p.primary_cc, (cc.get(p.primary_cc) ?? 0) + 1);
+  const college = [...cc.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
+  const ctx: Ctx = { asOf, cur: semesterOf(asOf), plannerLoaded: !!plannerRows, sisLoaded: sis.length > 0, mapped, college };
+  const items = sis.map(r => {
+    const m = match?.bySis.get(r._row);
+    return evaluate(ctx, r, m?.rec, m?.method);
+  });
+  // With no SIS file, every Planner row is its own queue row.
+  for (const p of match ? match.plannerOnly : plannerRows ?? []) items.push(evaluate(ctx, undefined, p));
+
+  const top = (i: Item) => i.flags[0];
+  return items.sort((a, b) =>
+    STATUS_RANK[a.status] - STATUS_RANK[b.status] ||
+    (top(a) && top(b) ? LEAK_ORDER.indexOf(top(a).kind) - LEAK_ORDER.indexOf(top(b).kind) || top(a).urgency - top(b).urgency : 0) ||
+    b.flags.length - a.flags.length ||
+    a.name.localeCompare(b.name),
+  );
 }
 
-const reasonsWeight = (e: Evaluated) =>
-  e.reasons.filter(r => r.severity === 'red').length * 10 + e.reasons.length;
+export const currentTermLabel = (asOf: Date) => termLabel(semesterOf(asOf));
 
+// ── one rule for the tag and the reason ─────────────────────────────────────
+
+export interface Reason { flag: Flag; kind: LeakKind; tag: string; text: string; severity: Severity }
+
+/**
+ * The tag and the reason text shown for a student, both read from the same flag so they can't
+ * drift apart. With a leak filter on, that leak's flag is shown; otherwise the top flag.
+ */
+export function reasonFor(item: Item, focus?: LeakKind | null): Reason | null {
+  const f = (focus ? item.flags.find(x => x.kind === focus) : undefined) ?? item.flags[0];
+  return f ? { flag: f, kind: f.kind, tag: LEAK_LABEL[f.kind], text: f.title, severity: f.severity } : null;
+}
+
+/** The student's flags, led by the one reasonFor picks, so lists and exports start with it. */
+export function flagsInOrder(item: Item, focus?: LeakKind | null): Flag[] {
+  const lead = reasonFor(item, focus)?.flag;
+  return lead ? [lead, ...item.flags.filter(f => f !== lead)] : [];
+}
+
+// ── Not in TSP yet ──────────────────────────────────────────────────────────
+
+/** A Planner TSP status that means the student signed up at some point (Withdrawn did). */
+export function tspSignedUp(status?: string): boolean {
+  const t = (status ?? '').trim().toLowerCase();
+  return !!t && !/not\s*(enrolled|signed)|^none$|^no$|^n$/.test(t);
+}
+
+/**
+ * No CSU TSP sign-up. With the SIS file: an SIS student with no Planner record, or a Planner record
+ * with no TSP status. Planner file only: Planner records with no TSP status.
+ */
+export function notInTsp(item: Item, sisLoaded: boolean): boolean {
+  if (sisLoaded) return !!item.sis && (!item.planner || !tspSignedUp(item.planner.tsp_status));
+  return !!item.planner && !tspSignedUp(item.planner.tsp_status);
+}
 export const RULES_CONFIG = RULES;
