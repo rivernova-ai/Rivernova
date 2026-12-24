@@ -37,7 +37,7 @@
   -webkit-font-smoothing: antialiased;
 }
 
-/* Atmosphere: a soft crimson/peach glow behind the hero, like trmi's lit backdrop. */
+/* Atmosphere: a soft crimson/peach glow behind the app window, like trmi's lit backdrop. */
 .page::before {
   content: '';
   position: absolute;
@@ -221,67 +221,15 @@
   font-size: 13px;
 }
 
-.btnLarge {
-  height: 48px;
-  padding: 0 22px;
-  font-size: 15px;
-}
-
-/* ── Hero ── */
-
-.hero {
-  position: relative;
-  display: grid;
-  justify-items: center;
-  gap: 0;
-  padding: 88px 20px 56px;
-  text-align: center;
-}
-
-.h1 {
-  margin: 0;
-  font-size: clamp(46px, 7.4vw, 92px);
-  line-height: 0.96;
-  font-weight: 500;
-  letter-spacing: -0.045em;
-  text-wrap: balance;
-}
-
-.h1 span {
-  color: rgba(28, 10, 12, 0.38);
-}
-
-.sub {
-  margin: 22px 0 0;
-  max-width: 44ch;
-  font-size: 19px;
-  line-height: 1.5;
-  color: var(--dim);
-  text-wrap: balance;
-}
-
-.heroActions {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-top: 30px;
-}
-
-.caption {
-  margin: 18px 0 0;
-  font: 400 12.5px/1.5 var(--mono);
-  color: var(--gray);
-}
-
-/* ── App window ── */
+/* ── App window: the page opens straight on it, just below the floating nav ──
+   At the top of the page the sticky nav is drawn 16px below its box, so 44px of padding leaves a
+   28px gap under the nav. */
 
 .stage {
   position: relative;
   max-width: 1320px;
   margin: 0 auto;
-  padding: 0 24px 120px;
+  padding: 44px 24px 120px;
 }
 
 .window {
@@ -1352,12 +1300,8 @@
     overflow: visible;
   }
 
-  .hero {
-    padding-top: 56px;
-  }
-
   .stage {
-    padding: 0 12px 72px;
+    padding: 32px 12px 72px;
   }
 
   .app {

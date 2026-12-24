@@ -300,20 +300,8 @@ export function TransferWatch() {
         </nav>
       </div>
 
-      {/* Hero */}
-      <header className={s.hero}>
-        <h1 className={s.h1}>Who to call <span>this week.</span></h1>
-        <p className={s.sub}>Transfer students who are behind on a deadline, a requirement, or a check-in.</p>
-        <div className={s.heroActions}>
-          <button type="button" className={`${s.btn} ${s.btnPrimary} ${s.btnLarge}`} onClick={() => drop.current?.open()}>
-            Upload your exports
-          </button>
-          <button type="button" className={`${s.btn} ${s.btnGhost} ${s.btnLarge}`} onClick={switchToSample}>
-            Load sample
-          </button>
-        </div>
-        <p className={s.caption}>SIS export + CSU Transfer Planner · CSV or XLSX · Runs in your browser. Disconnect Wi-Fi, it still works.</p>
-      </header>
+      {/* The page opens straight on the app; the heading is for screen readers only. */}
+      <h1 className={s.srOnly}>Transfer Watch</h1>
 
       {/* The app */}
       <section className={s.stage} aria-label="Transfer Watch app">
