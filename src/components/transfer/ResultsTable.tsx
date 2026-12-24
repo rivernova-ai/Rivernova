@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LINK_LABEL, LINK_ORDER, parseDate, RULES_CONFIG, STATUS_LABEL, type Evaluated, type Status } from '@/lib/transfer/engine';
 import { MATCH_LABEL } from '@/lib/transfer/planner';
 import { mailtoFor, nudgeFor } from '@/lib/transfer/nudge';
@@ -92,6 +92,19 @@ export function StudentList({
   onSelect: (id: number) => void;
 }) {
   const refs = useRef(new Map<number, HTMLButtonElement>());
+  const listRef = useRef<HTMLUListElement>(null);
+
+  // The list is as tall as the record panel beside it, so picking a student with a shorter record
+  // shrinks it. Keep the picked row inside the list's visible part; this scrolls the list, not the page.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const el = selectedId === null ? undefined : refs.current.get(selectedId);
+    if (!list || !el || list.scrollHeight <= list.clientHeight) return;
+    const lr = list.getBoundingClientRect();
+    const er = el.getBoundingClientRect();
+    if (er.bottom > lr.bottom - 12) list.scrollTop += er.bottom - lr.bottom + 12;
+    else if (er.top < lr.top) list.scrollTop -= lr.top - er.top;
+  }, [selectedId]);
 
   // Arrow keys move through the list, like an inbox.
   const onKey = (ev: React.KeyboardEvent, index: number) => {
@@ -112,7 +125,7 @@ export function StudentList({
         <span className={s.mono}>Last check-in</span>
         <span />
       </div>
-      <ul className={s.list} aria-label="Students, most urgent first">
+      <ul ref={listRef} className={s.list} aria-label="Students, most urgent first">
         {rows.map((e, i) => {
           const id = e.row._row;
           const top = e.reasons.slice(0, 2);
