@@ -9,11 +9,11 @@ export interface FileDropHandle {
 }
 
 /**
- * Makes its whole area a drop target for a CSV/XLSX export and owns the hidden file input.
- * The file is read in the browser by the parent; nothing is uploaded.
+ * Makes its whole area a drop target for the SIS and CSU Transfer Planner exports (one or both at
+ * once) and owns the hidden file input. Files are read in the browser by the parent; nothing is uploaded.
  */
-export const FileDrop = forwardRef<FileDropHandle, { onFile: (file: File) => void; className?: string; children: React.ReactNode }>(
-  function FileDrop({ onFile, className, children }, ref) {
+export const FileDrop = forwardRef<FileDropHandle, { onFiles: (files: File[]) => void; className?: string; children: React.ReactNode }>(
+  function FileDrop({ onFiles, className, children }, ref) {
     const input = useRef<HTMLInputElement>(null);
     const [over, setOver] = useState(false);
     const depth = useRef(0);
@@ -32,21 +32,22 @@ export const FileDrop = forwardRef<FileDropHandle, { onFile: (file: File) => voi
           e.preventDefault();
           depth.current = 0;
           setOver(false);
-          const f = e.dataTransfer.files?.[0];
-          if (f) onFile(f);
+          const files = Array.from(e.dataTransfer.files ?? []);
+          if (files.length) onFiles(files);
         }}
       >
         {children}
-        {over && <div className={s.dropOverlay}>Drop to load this export · it stays in your browser</div>}
+        {over && <div className={s.dropOverlay}>Drop your SIS or CSU Transfer Planner export · it stays in your browser</div>}
         <input
           ref={input}
           type="file"
+          multiple
           accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           hidden
-          aria-label="Choose a CSV or XLSX student export"
+          aria-label="Choose your SIS export, CSU Transfer Planner export, or both (CSV or XLSX)"
           onChange={e => {
-            const f = e.target.files?.[0];
-            if (f) onFile(f);
+            const files = Array.from(e.target.files ?? []);
+            if (files.length) onFiles(files);
             e.target.value = '';
           }}
         />

@@ -1,20 +1,40 @@
 {
-  "sampleAsOf": "2026-10-20",
-  "tspWindow": {
-    "opens": "08-01",
-    "closesDefault": "11-30",
-    "closesByCampus": {
-      "sanjose": "10-31"
-    },
-    "preOpenWarnDays": 60
-  },
-  "tspEligibleMaxUnits": 15,
-  "clockSemesters": 6,
-  "clockFinalYearSemesters": 2,
-  "transferUnits": 60,
+  "asOfDate": "2026-12-16",
+  "unitsTarget": 60,
+  "unitsShortRedOver": 12,
   "gpaFloorCSU": 2,
+  "gpaFloorUC": 2.4,
   "gpaWarnMargin": 0.3,
-  "goldenFourGateUnits": 30,
-  "transferTrackUnits": 30,
-  "fullTimeUnitsPerTerm": 12
+  "deadlineSoonDays": 14,
+  "deadlines": {
+    "csu_app": "2027-01-01",
+    "uc_app": "2026-11-30",
+    "uc_tag": "2026-09-30",
+    "uc_supplemental": "2027-02-01"
+  },
+  "noContactYellowDays": 45,
+  "noContactRedDays": 75,
+  "geRequiredAreas": [
+    "1A",
+    "1B",
+    "1C",
+    "2",
+    "3A",
+    "3B",
+    "4",
+    "5",
+    "6"
+  ],
+  "tagCampusKeywords": [
+    "davis",
+    "irvine",
+    "merced",
+    "riverside",
+    "santa barbara",
+    "santa cruz"
+  ],
+  "assistUrl": "https://assist.org/",
+  "freshmanMaxUnits": 15,
+  "tspUnitWindow": 15,
+  "tspUrgentUnitsLeft": 5
 }

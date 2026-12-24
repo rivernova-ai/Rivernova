@@ -1,7 +1,7 @@
 // CSU Transfer Planner "Community College Standard CSV Export - TSP", read in the browser and
 // joined to the SIS export: normalized email first, then normalized full name + date of birth,
 // then CCID when the Planner row has one. Nothing here makes a network request.
-import { normalizeHeader, type StudentRow } from './schema';
+import { normalizeHeader, type PlannerInfo, type StudentRow } from './schema';
 
 /**
  * The standard export's data points (Liaison help center): First Name, Last Name, Email Address,
@@ -124,6 +124,13 @@ export function normDob(raw?: string): string {
 const nameDobKey = (first: string, last: string, dob: string) =>
   first && last && dob ? `${normName(first)}|${normName(last)}|${dob}` : '';
 
+/** A SIS row's first and last name: its own columns, else the first and last word of the full name. */
+function sisFirstLast(r: StudentRow): [string, string] {
+  if (r.first_name || r.last_name) return [r.first_name ?? '', r.last_name ?? ''];
+  const words = (r.name ?? '').trim().split(/\s+/).filter(Boolean);
+  return words.length >= 2 ? [words[0], words[words.length - 1]] : ['', ''];
+}
+
 export interface MatchResult {
   /** SIS _row → its Planner record and how it joined. */
   bySis: Map<number, PlannerMatch>;
@@ -159,7 +166,8 @@ export function matchPlanner(sis: StudentRow[], planner: PlannerRow[]): MatchRes
   for (const r of sis) { const em = normEmail(r.email); if (em) take(r, byEmail.get(em), 'email'); }
   for (const r of sis) {
     if (bySis.has(r._row)) continue;
-    const key = nameDobKey(r.first_name ?? '', r.last_name ?? '', normDob(r.dob));
+    const [first, last] = sisFirstLast(r);
+    const key = nameDobKey(first, last, normDob(r.dob));
     if (key) take(r, byNameDob.get(key), 'name_dob');
   }
   for (const r of sis) {
@@ -178,4 +186,68 @@ export function tspActive(status?: string): boolean | null {
   if (/not\s*active|inactive|withdr|cancel|not\s*enrolled|declin|expired|released|^none$|^no$|^n$/.test(t)) return false;
   if (/active|enrolled|signed|accepted|complete|confirmed|^y(es)?$/.test(t)) return true;
   return null;
+}
+
+// ── merge ────────────────────────────────────────────────────────────────────
+
+/** Row ids for students who exist only in the Planner, clear of any SIS row index. */
+export const PLANNER_ROW_BASE = 1_000_000;
+
+const infoFor = (p: PlannerRow, method: MatchMethod | null): PlannerInfo => ({
+  status: p.tsp_status ?? '',
+  active: tspActive(p.tsp_status),
+  university: p.csu_university ?? '',
+  program: p.tsp_program ?? '',
+  enrolled: p.tsp_enrollment_date ?? '',
+  expectedTransfer: p.expected_transfer ?? '',
+  method,
+});
+
+/** A student known only from the Planner. TSP is for first-time freshmen, so they join that cohort. */
+const fromPlanner = (p: PlannerRow, origin: 'planner' | 'planner-unmatched'): StudentRow => ({
+  _row: PLANNER_ROW_BASE + p._row,
+  origin,
+  name: plannerName(p) || undefined,
+  first_name: p.first_name,
+  last_name: p.last_name,
+  email: p.email,
+  dob: p.dob,
+  student_id: p.ccid,
+  major: p.tsp_program,
+  target_campus: p.csu_university,
+  target_type: p.csu_university ? 'CSU' : undefined,
+  first_time_freshman: 'Y',
+  planner: infoFor(p, null),
+});
+
+export interface Merged {
+  rows: StudentRow[];
+  /** Join results when both files are loaded. */
+  match: MatchResult | null;
+}
+
+/**
+ * One list of students from whichever files are loaded. With both, each SIS row carries its
+ * Planner record (or null), blanks are filled from the Planner (the SIS value wins), and Planner
+ * students missing from the SIS export are kept so they can be checked.
+ */
+export function mergeSources(sis: StudentRow[] | null, planner: PlannerRow[] | null): Merged {
+  if (!planner) return { rows: (sis ?? []).map((r): StudentRow => ({ ...r, origin: 'sis' })), match: null };
+  if (!sis) return { rows: planner.map(p => fromPlanner(p, 'planner')), match: null };
+
+  const match = matchPlanner(sis, planner);
+  const rows = sis.map((r): StudentRow => {
+    const m = match.bySis.get(r._row);
+    if (!m) return { ...r, origin: 'sis', planner: null };
+    const p = m.rec;
+    const out: StudentRow = { ...r, origin: 'sis', planner: infoFor(p, m.method) };
+    if (!out.major && p.tsp_program) out.major = p.tsp_program;
+    if (!out.target_campus && p.csu_university) {
+      out.target_campus = p.csu_university;
+      if (!out.target_type) out.target_type = 'CSU';
+    }
+    if (!out.email && p.email) out.email = p.email;
+    return out;
+  });
+  return { rows: [...rows, ...match.plannerOnly.map(p => fromPlanner(p, 'planner-unmatched'))], match };
 }

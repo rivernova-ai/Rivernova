@@ -4,29 +4,34 @@ import { useRef, useState } from 'react';
 import s from './watch.module.css';
 
 /**
- * One local file slot (SIS export or CSU Transfer Planner export). Click to pick a file or drop
- * one on it. The file is read in the browser by the parent; nothing is uploaded.
+ * One local file slot in the Data panel (SIS export or CSU Transfer Planner export). Click to pick a
+ * file or drop one on it. The parent reads the file in the browser and routes it by its columns;
+ * nothing is uploaded. Every filled slot has the same lines (file, status, detail, buttons) so the
+ * two slots stay the same height.
  */
 export function SourceSlot({
   label,
-  tag,
   fileName,
-  lines,
+  status,
+  detail,
+  hint,
   tone = 'ok',
   emptyText,
   onFile,
   onRemove,
-  action,
 }: {
   label: string;
-  tag: 'Required' | 'Optional';
   fileName: string | null;
-  lines: React.ReactNode[];
+  /** Short status shown as a badge, e.g. "15 students". */
+  status: string;
+  /** One line under the badge. */
+  detail: string;
+  /** Full explanation, shown on hover. */
+  hint?: string;
   tone?: 'ok' | 'warn';
   emptyText: string;
   onFile: (f: File) => void;
   onRemove?: () => void;
-  action?: React.ReactNode;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
@@ -50,16 +55,12 @@ export function SourceSlot({
         if (f) onFile(f);
       }}
     >
-      <div className={s.slotHead}>
-        <span className={s.slotLabel}>{label}</span>
-        <span className={s.slotTag} data-tag={tag}>{tag}</span>
-      </div>
+      <span className={s.slotLabel}>{label}</span>
       {fileName ? (
         <>
-          <span className={s.fileName}>{fileName}</span>
-          {lines.map((l, i) => (
-            <span key={i} className={i === 0 ? s.slotBadge : s.fileMeta} data-tone={i === 0 ? tone : undefined}>{l}</span>
-          ))}
+          <span className={s.slotFile} title={fileName}>{fileName}</span>
+          <span className={s.slotBadge} data-tone={tone} title={hint}>{status}</span>
+          <span className={s.slotDetail} title={hint ?? detail}>{detail}</span>
         </>
       ) : (
         <span className={s.fileMeta}>{emptyText}</span>
@@ -71,7 +72,6 @@ export function SourceSlot({
         {fileName && onRemove && (
           <button type="button" className={`${s.btn} ${s.btnQuiet} ${s.btnSmall}`} onClick={onRemove}>Remove</button>
         )}
-        {action}
       </span>
       <input
         ref={input}
@@ -88,6 +88,3 @@ export function SourceSlot({
     </div>
   );
 }
-
-
-

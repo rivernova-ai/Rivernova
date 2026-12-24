@@ -1,44 +1,38 @@
 'use client';
 
+import { FIELDS, FIELD_LABELS, hasName, type Field, type Mapping } from '@/lib/transfer/schema';
 import s from './watch.module.css';
 
-/** Manual override for the auto-mapped columns of one file. Results update live. */
-export function ColumnMapper<F extends string>({
-  title,
-  fields,
-  labels,
+/** Compact mapper shown only when some columns didn't auto-map. Results update live. */
+export function ColumnMapper({
   headers,
   mapping,
-  hint,
   onChange,
 }: {
-  title: string;
-  fields: readonly F[];
-  labels: Record<F, string>;
   headers: string[];
-  mapping: Partial<Record<F, number>>;
-  hint?: string;
-  onChange: (m: Partial<Record<F, number>>) => void;
+  mapping: Mapping;
+  onChange: (m: Mapping) => void;
 }) {
-  const mapped = fields.filter(f => mapping[f] !== undefined).length;
+  const mapped = FIELDS.filter(f => mapping[f] !== undefined).length;
+  const nameMissing = !hasName(mapping);
 
-  const set = (field: F, value: string) => {
-    const next = { ...mapping };
+  const set = (field: Field, value: string) => {
+    const next: Mapping = { ...mapping };
     if (value === '') delete next[field];
     else next[field] = Number(value);
     onChange(next);
   };
 
   return (
-    <details className={s.mapper} open>
+    <details className={s.mapper} open={nameMissing}>
       <summary>
-        <span>{title} · {mapped} of {fields.length} columns matched</span>
-        <span className={s.mono}>{hint ?? 'Auto-matched · change any'}</span>
+        <span>Match your columns · {mapped} of {FIELDS.length} found</span>
+        <span className={s.mono}>{nameMissing ? 'Pick the student name column' : 'Optional'}</span>
       </summary>
       <div className={s.mapGrid}>
-        {fields.map(f => (
+        {FIELDS.map(f => (
           <label key={f} className={s.mapItem} data-unmapped={mapping[f] === undefined ? '' : undefined}>
-            <span className={s.mapLabel}>{labels[f]}</span>
+            <span className={s.mapLabel}>{FIELD_LABELS[f]}</span>
             <select className={s.select} value={mapping[f] ?? ''} onChange={e => set(f, e.target.value)}>
               <option value="">Not in this file</option>
               {headers.map((h, i) => (
